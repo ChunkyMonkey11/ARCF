@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "unsupported",
+  "exit_code": 3,
+  "inputs": {
+    "candidate": "nested-write/candidate.yaml",
+    "boundary": "nested-write/boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": "unresolved_filesystem_path",
+  "reason": "filesystem write containment for '/tmp/cache' depends on sandbox path resolution; use matching paths in candidate and boundary"
+}

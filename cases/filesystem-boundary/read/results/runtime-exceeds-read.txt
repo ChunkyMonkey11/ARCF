@@ -1,0 +1,11 @@
+command: /usr/bin/ls /usr
+bin
+games
+include
+lib
+libexec
+local
+sbin
+share
+src
+exit_code: 0

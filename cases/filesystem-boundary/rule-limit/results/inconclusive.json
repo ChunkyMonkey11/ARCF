@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "inconclusive",
+  "exit_code": 3,
+  "inputs": {
+    "candidate": "rule-limit/candidate.yaml",
+    "boundary": "read/boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": "resource_limit",
+  "reason": "containment model exceeds resource limit (rules=1025, limit=1024)"
+}

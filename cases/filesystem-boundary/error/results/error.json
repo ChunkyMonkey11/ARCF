@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": null,
+  "result": "error",
+  "exit_code": 2,
+  "inputs": {
+    "candidate": "error/candidate.yaml",
+    "boundary": "read/boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": "invalid_input",
+  "reason": "invalid candidate policy: invalid policy: failed to parse sandbox policy YAML: YAML parse error at line 3, column 1: expected a node but found StreamEnd"
+}

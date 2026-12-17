@@ -1,0 +1,6 @@
+openshell openshell 0.1.12
+sandbox arcf-fs-exceeds
+policy candidate-exceeds.yaml
+driver docker
+image nvcr.io/nvidia/base/ubuntu:24.04
+2026-12-16T19:53:31Z

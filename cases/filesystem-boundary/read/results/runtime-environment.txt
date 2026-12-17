@@ -1,0 +1,8 @@
+openshell openshell 0.1.12
+openshell-prover openshell-prover 0.1.12
+gateway 0.1.12
+driver docker
+supervisor_network_mode bridge
+sandbox arcf-fs-within
+image nvcr.io/nvidia/base/ubuntu:24.04
+2026-12-16T19:50:26Z

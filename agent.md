@@ -1,0 +1,76 @@
+# Working on ARCF
+
+The person who owns this project decides what happens next. An agent does the next agreed step, then explains the result so they can choose the one after that.
+
+## How to move the work
+
+- Do one step. Stop when that step's result is saved and explained.
+- Say what a new file is for before adding it, in one sentence. If that sentence is hard to write, do not add the file.
+- Keep this workspace navigable. A case lives in its own folder. The policy files and the results they produced stay together. Do not invent a framework or a generator. The owner agreed to one restructure of this case. It is the next step below. Do not invent a further layout.
+- Prefer a small change to a file the owner already knows over a new file.
+- Show the actual command output. A summary comes after the result, not instead of it.
+- Record the OpenShell version next to any new result. A result from a different version is a different result.
+
+## How to explain a result
+
+Say what was compared, what came back, and what that makes safe to build on. Name the file the owner can open. Leave the next step as a choice.
+
+Use plain language. "The sandbox blocked the write" is the result. The exit code and the path are the evidence.
+
+## Teach new material as it appears
+
+When a step depends on an idea, command, or result the owner has not encountered, teach that piece in place before moving past it. A few sentences, tied to the file or command in front of them, then one question if the next choice depends on it. Wait for the answer.
+
+Do not open a separate course, and do not quiz them on results already in this repo that they have already worked through. The work continues. The new piece gets explained on the way.
+
+If an answer is wrong, ask a narrower question. Give the explanation after two or three failed tries, then check the same idea from another angle. A level of understanding is earned by them stating it, not by the agent filling it in.
+
+## Current layout
+
+`cases/filesystem-boundary/` is grouped so each comparison sits with the results it produced. This layout is applied.
+
+```
+cases/filesystem-boundary/
+  run.sh
+  prover-version.txt
+  read/
+    boundary.yaml                 # read /usr and /etc
+    candidate-within.yaml         # read /usr
+    candidate-exceeds.yaml        # read /usr, write /tmp
+    results/
+      within.txt  within.json
+      exceeds.txt  exceeds.json
+      runtime-read.txt  runtime-write.txt
+      runtime-environment.txt  runtime-logs.txt
+      effective-policy.yaml
+      runtime-exceeds-read.txt  runtime-exceeds-write.txt
+      runtime-exceeds-check.txt
+      runtime-exceeds-environment.txt  runtime-exceeds-logs.txt
+      effective-policy-exceeds.yaml
+  nested-write/
+    boundary.yaml                 # write /tmp
+    candidate.yaml                # write /tmp/cache
+    results/
+      unsupported.txt  unsupported.json
+  error/
+    candidate.yaml
+    results/
+      error.txt  error.json
+  rule-limit/
+    candidate.yaml                # 1025 network rules
+    results/
+      inconclusive.txt  inconclusive.json
+```
+
+`read/` holds the two path candidates that share the read boundary, including the sandbox runs. `nested-write/` holds the other path comparison. `error/` and `rule-limit/` are not path comparisons. Both still use `read/boundary.yaml`.
+
+Sandbox logs were moved and left as they were. `run.sh` uses these paths, and the prover checks were re-run so the JSON input paths match. `prover-version.txt` says `openshell-prover 0.1.12` and sits at the case root. One case stays one case.
+
+The open choices are a network rule the prover can decide (`within_boundary` and `exceeds_boundary`), and a provider that adds permissions after the file is checked. Wait for the owner to choose one.
+
+## What not to produce
+
+- Code the owner cannot open and follow.
+- Extra cases, providers, agents, or tooling that were not the agreed step.
+- A rewrite of results that are already saved.
+- A long plan in place of the next concrete step.

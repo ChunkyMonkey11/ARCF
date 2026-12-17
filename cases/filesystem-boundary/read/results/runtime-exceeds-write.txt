@@ -1,0 +1,2 @@
+command: /usr/bin/sh -c echo arcf > /tmp/arcf-probe
+exit_code: 0
