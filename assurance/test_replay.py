@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 
 from assurance.replay import load_report
-from assurance.tracker import Missing
+from assurance.tracker import Missing, classify_formal
 
 ROOT = Path(__file__).resolve().parents[1]
 CASES = ROOT / "cases"
@@ -143,41 +143,86 @@ class ReplayTests(unittest.TestCase):
         self.assertIsInstance(split.policy_generation, Missing)
 
     def test_matching_hash_does_not_carry_formal_or_runtime_evidence(self):
-        """Fails if a restored hash revives the pre-attach prover result or the attached HTTP 200."""
-        detached = self.report.judgment(
-            "arcf-detach-dns",
-            "detached",
-            source_contains="detach-prover-before.txt",
-            result="within_boundary",
+        """Fails if a sandbox name or stage hash assigns an effective hash to evidence that did not record one."""
+        checks = (
+            ("detached", "detach-prover-before.txt", "within_boundary"),
+            ("attached", "detach-prover-before.txt", "within_boundary"),
+            ("detached", "detach-runtime-attached.txt", "http_200"),
+            ("detached", "detach-runtime-detached.txt", "connect_denied"),
         )
-        self.assertEqual(detached.status, "not_carried")
-        self.assertEqual(detached.effective_policy_hash, STORED_ETC)
+        for stage, source, result in checks:
+            verdict = self.report.judgment(
+                "arcf-detach-dns",
+                stage,
+                source_contains=source,
+                result=result,
+            )
+            self.assertEqual(verdict.status, "unresolved")
+            self.assertEqual(verdict.basis, "inferred")
+            self.assertIsInstance(verdict.effective_policy_hash, Missing)
+            self.assertIsInstance(verdict.later_effective_policy_hash, Missing)
+            self.assertNotIn(verdict.status, {"current", "not_carried", "reusable"})
 
-        attached = self.report.judgment(
-            "arcf-detach-dns",
-            "attached",
-            source_contains="detach-prover-before.txt",
-            result="within_boundary",
-        )
-        self.assertEqual(attached.status, "stale")
-        self.assertEqual(attached.effective_policy_hash, STORED_ETC)
-        self.assertEqual(attached.later_effective_policy_hash, EFFECTIVE_DETACH_ATTACHED)
+    def test_saved_experiments_do_not_reuse_evidence(self):
+        """Fails if a saved prover result or runtime probe is marked reusable."""
+        self.assertTrue(self.report.applicabilities)
+        reusable = [item for item in self.report.applicabilities if item.status == "reusable"]
+        self.assertEqual(reusable, [])
+        restored = [
+            item
+            for item in self.report.applicabilities
+            if item.outcome == "http_200" and item.evidence_source.endswith("detach-runtime-attached.txt")
+        ]
+        self.assertTrue(restored)
+        for item in restored:
+            self.assertEqual(item.status, "unresolved")
 
-        carried_allow = self.report.judgment(
-            "arcf-detach-dns",
-            "detached",
-            source_contains="detach-runtime-attached.txt",
-            result="http_200",
+    def test_saved_input_bytes_decide_content_identity(self):
+        """Fails if filename text is compared instead of the saved policy bytes."""
+        within = self._formal_record(
+            "cases/network-boundary/results/within.json", "candidate-within.yaml"
         )
-        self.assertEqual(carried_allow.status, "stale")
+        repeated = self._formal_record(
+            "cases/network-boundary/results/prover-control.txt", "candidate-within.yaml"
+        )
+        same_bytes = classify_formal(within, repeated)
+        self.assertEqual(same_bytes.status, "unresolved")
+        self.assertEqual(same_bytes.basis, "established")
+        self.assertNotIsInstance(within.candidate_digest, Missing)
+        self.assertEqual(within.candidate_digest, repeated.candidate_digest)
 
-        own_deny = self.report.judgment(
-            "arcf-detach-dns",
-            "detached",
-            source_contains="detach-runtime-detached.txt",
-            result="connect_denied",
+        original = self._formal_record(
+            "cases/provider-attachment/results/prover-before.txt", "candidate.yaml"
         )
-        self.assertEqual(own_deny.status, "current")
+        other = self._formal_record(
+            "cases/provider-attachment/results/prover-before.txt", "candidate-with-example.yaml"
+        )
+        different_bytes = classify_formal(original, other)
+        self.assertEqual(different_bytes.outcome, "within_boundary")
+        self.assertEqual(different_bytes.status, "stale")
+        self.assertEqual(different_bytes.basis, "established")
+
+    def _formal_record(self, source, candidate):
+        matches = [
+            item
+            for item in self.report.formal_records
+            if item.source == source and item.candidate == candidate
+        ]
+        self.assertEqual(len(matches), 1, [item.source for item in matches])
+        return matches[0]
+
+    def test_repeated_prover_results_are_kept(self):
+        """Fails if a second saved check with the same result and input paths is discarded."""
+        matches = [
+            item
+            for item in self.report.formal_records
+            if item.result == "within_boundary"
+            and item.candidate == "candidate-within.yaml"
+            and item.boundary == "boundary.yaml"
+        ]
+        sources = {item.source for item in matches}
+        self.assertIn("cases/network-boundary/results/within.json", sources)
+        self.assertIn("cases/network-boundary/results/prover-control.txt", sources)
 
     def test_equal_bodies_with_different_hashes_stay_different_identities(self):
         """Fails if two sandboxes are merged because their policy documents compare equal."""

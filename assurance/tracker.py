@@ -90,6 +90,16 @@ class FormalCheck:
     candidate: str
     boundary: str
     when: float | None
+    candidate_digest: object = field(default_factory=lambda: Missing("no candidate content digest recorded"))
+    boundary_digest: object = field(default_factory=lambda: Missing("no boundary content digest recorded"))
+    prover_digest: object = field(default_factory=lambda: Missing("no prover digest recorded"))
+    prover_name: object = field(default_factory=lambda: Missing("no prover name recorded"))
+    prover_version: object = field(default_factory=lambda: Missing("no prover version recorded"))
+    check_type: object = field(default_factory=lambda: Missing("no check type recorded"))
+    coverage: object = field(default_factory=lambda: Missing("no coverage recorded"))
+    assumptions: object = field(default_factory=lambda: Missing("no assumptions in this prover result"))
+    recorded_fields: frozenset = frozenset()
+    established_fields: frozenset = frozenset()
 
 
 @dataclass
@@ -176,16 +186,39 @@ class Judgment:
     effective_policy_hash: object
     later_effective_policy_hash: object = None
     reason: str = ""
+    basis: str = "recorded"
+
+
+@dataclass(frozen=True)
+class Applicability:
+    status: str
+    outcome: str
+    reason: str
+    basis: str
+    evidence_source: str = ""
+    subject_source: str = ""
 
 
 class Report:
-    def __init__(self, findings, transitions, observations, judgments, source_paths, modified_case_files):
+    def __init__(
+        self,
+        findings,
+        transitions,
+        observations,
+        judgments,
+        source_paths,
+        modified_case_files,
+        applicabilities=(),
+        formal_records=(),
+    ):
         self.findings = findings
         self._transitions = transitions
         self._observations = observations
         self._judgments = judgments
         self.source_paths = source_paths
         self.modified_case_files = modified_case_files
+        self.applicabilities = applicabilities
+        self.formal_records = formal_records
 
     def transition(self, sandbox, before, after):
         return self._transitions[(sandbox, before, after)]
@@ -225,6 +258,7 @@ class Report:
             effective_policy_hash=row["effective_policy_hash"],
             later_effective_policy_hash=row.get("later_effective_policy_hash"),
             reason=row["reason"],
+            basis=row.get("basis", "recorded"),
         )
 
 
@@ -459,7 +493,8 @@ def reload_windows(commands, events, ticks, receipts):
             if stale is None:
                 continue
             pending = [tick for tick in sandbox_ticks if begin.when < tick < reload.when]
-            receipt = detaches[index] if index < len(detaches) else None
+            later_begin = sandbox_begins[index + 1] if index + 1 < len(sandbox_begins) else None
+            receipt = _receipt_in_window(begin, later_begin, detaches)
             if pending:
                 status = "pending_then_completed"
                 pending_activity = "ticks_received"
@@ -487,7 +522,9 @@ def reload_windows(commands, events, ticks, receipts):
                     earliest_pending_tick_at=earliest,
                     latest_pending_tick_at=latest,
                     sandbox_reload_at=reload.when,
-                    control_plane_outcome=receipt.wait_outcome if receipt else Missing("no detach receipt"),
+                    control_plane_outcome=receipt.wait_outcome
+                    if isinstance(receipt, Receipt)
+                    else receipt,
                     uninterrupted_enforcement=UNINTERRUPTED,
                     policy_generation=stale.current_generation,
                 )
@@ -584,24 +621,24 @@ def equal_bodies_different_hashes(snapshots):
     return findings
 
 
-def _stage_hash(snapshots, sandbox, stage):
-    hashes = [
-        snapshot.effective_hash
-        for snapshot in snapshots
-        if snapshot.sandbox == sandbox
-        and snapshot.stage == stage
-        and snapshot.hash_of_body
-        and isinstance(snapshot.effective_hash, str)
-    ]
-    if not hashes:
-        return Missing("no effective policy hash for this stage")
-    unique = set(hashes)
-    if len(unique) != 1:
-        return Missing("this stage records more than one effective hash")
-    return hashes[0]
+def _receipt_in_window(begin, later_begin, receipts):
+    end = later_begin.when if later_begin is not None else None
+    matched = []
+    for receipt in receipts:
+        if receipt.when < begin.when:
+            continue
+        if end is not None and receipt.when >= end:
+            continue
+        matched.append(receipt)
+    if len(matched) == 1:
+        return matched[0]
+    if not matched:
+        return Missing("no detach receipt recorded in this command window")
+    return Missing("more than one detach receipt recorded in this command window")
 
 
 def evidence_judgments(snapshots, formal_checks, probes):
+    """Downgrade links that exist only as a shared sandbox name or stage hash."""
     judgments = []
     stage_names = {}
     for snapshot in snapshots:
@@ -618,40 +655,283 @@ def evidence_judgments(snapshots, formal_checks, probes):
         evidence.append((probe.sandbox, probe.stage, probe.source, probe.result))
     for sandbox, stages in stage_names.items():
         for stage in stages:
-            later_hash = _stage_hash(snapshots, sandbox, stage)
-            for evidence_sandbox, evidence_stage, source, result in evidence:
+            for evidence_sandbox, _evidence_stage, source, result in evidence:
                 if evidence_sandbox != sandbox:
                     continue
-                evidence_hash = _stage_hash(snapshots, sandbox, evidence_stage)
-                if evidence_stage == stage:
-                    status = "current"
-                    reason = "this evidence was recorded on this stage"
-                    later = later_hash
-                elif isinstance(evidence_hash, Missing) or isinstance(later_hash, Missing):
-                    status = "incomparable"
-                    reason = "a comparable effective hash is missing"
-                    later = later_hash
-                elif evidence_hash != later_hash:
-                    status = "stale"
-                    reason = "the effective hash on the later stage differs"
-                    later = later_hash
-                else:
-                    status = "not_carried"
-                    reason = UNINTERRUPTED.reason
-                    later = later_hash
                 judgments.append(
                     {
                         "sandbox": sandbox,
                         "stage": stage,
                         "source": source,
                         "result": result,
-                        "status": status,
-                        "effective_policy_hash": evidence_hash,
-                        "later_effective_policy_hash": later,
-                        "reason": reason,
+                        "status": "unresolved",
+                        "effective_policy_hash": Missing(
+                            "this evidence does not record an effective policy hash"
+                        ),
+                        "later_effective_policy_hash": Missing(
+                            "a stage hash is not provenance for this evidence"
+                        ),
+                        "reason": "sandbox name and stage hash do not establish provenance",
+                        "basis": "inferred",
                     }
                 )
     return _unique_judgments(judgments)
+
+
+COMPLETED_VERDICTS = {"within_boundary", "exceeds_boundary"}
+FORMAL_FIELDS = (
+    ("candidate_digest", "candidate content"),
+    ("boundary_digest", "boundary content"),
+    ("check_type", "check type"),
+    ("coverage", "coverage"),
+    ("assumptions", "assumptions"),
+)
+
+
+def retain_formal_checks(checks):
+    return tuple(checks)
+
+
+def _as_mapping(record):
+    return isinstance(record, dict)
+
+
+def _source_of(record):
+    if _as_mapping(record):
+        return record.get("source") or ""
+    return getattr(record, "source", "") or ""
+
+
+def _recorded_fields(record):
+    if _as_mapping(record):
+        return record.get("recorded_fields") or frozenset()
+    return getattr(record, "recorded_fields", frozenset()) or frozenset()
+
+
+def _established_fields(record):
+    if _as_mapping(record):
+        return record.get("established_fields") or frozenset()
+    return getattr(record, "established_fields", frozenset()) or frozenset()
+
+
+def _stored_value(record, field):
+    value = record.get(field) if _as_mapping(record) else getattr(record, field, None)
+    if value is None or isinstance(value, Missing):
+        return Missing(f"{field} is not recorded")
+    return value
+
+
+def _usable_value(record, field):
+    if field in _recorded_fields(record):
+        value = _stored_value(record, field)
+        if not isinstance(value, Missing):
+            return value, "recorded"
+    if field in _established_fields(record):
+        value = _stored_value(record, field)
+        if not isinstance(value, Missing):
+            return value, "established"
+    return Missing(f"{field} is not recorded"), "missing"
+
+
+def _outcome_of(record):
+    if _as_mapping(record):
+        value = record.get("outcome", record.get("result"))
+    else:
+        value = getattr(record, "result", None)
+    if value is None or isinstance(value, Missing):
+        return Missing("no outcome recorded")
+    return value
+
+
+def _coverage_value(value):
+    if isinstance(value, Missing):
+        return value
+    domains = (value,) if isinstance(value, str) else tuple(value)
+    if not domains:
+        return Missing("coverage has no domains")
+    return tuple(sorted(domains))
+
+
+def _assumption_value(value):
+    if isinstance(value, Missing):
+        return value
+    if isinstance(value, str):
+        return (value,)
+    return tuple(value)
+
+
+def _prover_identity(record):
+    digest, digest_basis = _usable_value(record, "prover_digest")
+    if not isinstance(digest, Missing):
+        return ("digest", digest), digest_basis
+    name, name_basis = _usable_value(record, "prover_name")
+    version, version_basis = _usable_value(record, "prover_version")
+    if not isinstance(name, Missing) and not isinstance(version, Missing):
+        bases = {name_basis, version_basis}
+        basis = "established" if "established" in bases else "recorded"
+        return ("named", name, version), basis
+    return Missing("prover identity is not sufficient"), "missing"
+
+
+def _applicability(status, outcome, reason, evidence, subject, basis="recorded"):
+    return Applicability(
+        status=status,
+        outcome=outcome,
+        reason=reason,
+        basis=basis,
+        evidence_source=_source_of(evidence),
+        subject_source=_source_of(subject),
+    )
+
+
+def _decision_basis(origins):
+    return "established" if "established" in origins else "recorded"
+
+
+def classify_formal(evidence, question):
+    outcome = _outcome_of(evidence)
+    mismatches = []
+    missing = []
+    origins = []
+    for field, label in FORMAL_FIELDS:
+        left, left_basis = _usable_value(evidence, field)
+        right, right_basis = _usable_value(question, field)
+        if field == "coverage":
+            left = _coverage_value(left)
+            right = _coverage_value(right)
+        elif field == "assumptions":
+            left = _assumption_value(left)
+            right = _assumption_value(right)
+        if isinstance(left, Missing) or isinstance(right, Missing):
+            missing.append(label)
+        elif left != right:
+            mismatches.append(label)
+            origins.extend((left_basis, right_basis))
+        else:
+            origins.extend((left_basis, right_basis))
+    left_prover, left_prover_basis = _prover_identity(evidence)
+    right_prover, right_prover_basis = _prover_identity(question)
+    if isinstance(left_prover, Missing) or isinstance(right_prover, Missing):
+        missing.append("prover identity")
+    elif left_prover[0] != right_prover[0]:
+        missing.append("prover identity")
+    elif left_prover != right_prover:
+        mismatches.append("prover identity")
+        origins.extend((left_prover_basis, right_prover_basis))
+    else:
+        origins.extend((left_prover_basis, right_prover_basis))
+    basis = _decision_basis(origins)
+    if mismatches:
+        return _applicability(
+            "stale",
+            outcome,
+            "confirmed mismatch: " + ", ".join(mismatches),
+            evidence,
+            question,
+            basis,
+        )
+    if missing:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "missing " + ", ".join(missing),
+            evidence,
+            question,
+            basis,
+        )
+    question_outcome, _question_basis = _usable_value(question, "result")
+    if not isinstance(question_outcome, Missing) and question_outcome != outcome:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "conflicting outcomes for the same formal inputs",
+            evidence,
+            question,
+        )
+    if outcome not in COMPLETED_VERDICTS:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "this result is not a successful verification",
+            evidence,
+            question,
+        )
+    return _applicability("reusable", outcome, "recorded formal inputs match", evidence, question)
+
+
+def classify_runtime(evidence, subject):
+    outcome = _outcome_of(evidence)
+    mismatches = []
+    missing = []
+    for field, label in (
+        ("sandbox_id", "sandbox id"),
+        ("policy_generation", "policy generation"),
+    ):
+        left = _usable_value(evidence, field)[0]
+        right = _usable_value(subject, field)[0]
+        if isinstance(left, Missing) or isinstance(right, Missing):
+            missing.append(label)
+        elif left != right:
+            mismatches.append(label)
+    hash_returned = bool(subject.get("hash_returned")) if _as_mapping(subject) else bool(
+        getattr(subject, "hash_returned", False)
+    )
+    if mismatches:
+        if hash_returned and "policy generation" in mismatches:
+            reason = "a returned effective hash does not restore runtime evidence"
+        else:
+            reason = "confirmed mismatch: " + ", ".join(mismatches)
+        return _applicability("stale", outcome, reason, evidence, subject)
+    if hash_returned:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "a returned effective hash does not restore runtime evidence",
+            evidence,
+            subject,
+        )
+    identity_recorded = not missing
+    subject_outcome = _outcome_of(subject)
+    if identity_recorded and not isinstance(subject_outcome, Missing) and subject_outcome != outcome:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "conflicting outcomes for the same enforcement window",
+            evidence,
+            subject,
+        )
+    if missing:
+        return _applicability(
+            "unresolved",
+            outcome,
+            "missing " + ", ".join(missing),
+            evidence,
+            subject,
+        )
+    return _applicability(
+        "unresolved",
+        outcome,
+        "runtime evidence is not reused",
+        evidence,
+        subject,
+    )
+
+
+def _historical_applicabilities(formal_checks, probes):
+    found = []
+    for evidence in formal_checks:
+        for question in formal_checks:
+            found.append(classify_formal(evidence, question))
+    for probe in probes:
+        if not isinstance(probe.result, str):
+            continue
+        observation = {
+            "source": probe.source,
+            "outcome": probe.result,
+            "recorded_fields": frozenset(),
+        }
+        found.append(classify_runtime(observation, observation))
+    return tuple(found)
 
 
 def _unique_judgments(judgments):
@@ -684,11 +964,14 @@ def build_report(snapshots, revisions, events, commands, ticks, receipts, formal
     findings.extend(reload_windows(commands, events, ticks, receipts))
     findings.extend(split_load_completions(snapshots, events, probes))
     findings.extend(equal_bodies_different_hashes(snapshots))
+    kept_formal = retain_formal_checks(formal_checks)
     return Report(
         findings=findings,
         transitions=consecutive_transitions(snapshots),
         observations=observations,
-        judgments=evidence_judgments(snapshots, formal_checks, probes),
+        judgments=evidence_judgments(snapshots, kept_formal, probes),
         source_paths=source_paths,
         modified_case_files=modified_case_files,
+        applicabilities=_historical_applicabilities(kept_formal, probes),
+        formal_records=kept_formal,
     )

@@ -7,6 +7,7 @@ measurement.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -88,7 +89,6 @@ def _load(root: Path, case_files):
     formal_checks = []
     probes = []
     observations = []
-    seen_checks = set()
     seen_events = set()
     stage_parts = {}
 
@@ -112,7 +112,7 @@ def _load(root: Path, case_files):
             observations.append(_policy_observation(relative, sandbox, stage, document, path.name))
             continue
         if document is not None and document.get("schema_version") and "result" in document:
-            _add_formal(formal_checks, seen_checks, observations, sandbox, stage, relative, document)
+            _add_formal(formal_checks, observations, sandbox, stage, relative, document, root)
             continue
         if document is not None and "mutation_id" in document:
             receipts.extend(_receipts(relative, sandbox, stage, document))
@@ -125,7 +125,7 @@ def _load(root: Path, case_files):
             probes.extend(_runtime_probes(relative, sandbox, stage, text))
             for embedded in _embedded_results(text):
                 _add_formal(
-                    formal_checks, seen_checks, observations, sandbox, stage, relative, embedded, observe=False
+                    formal_checks, observations, sandbox, stage, relative, embedded, root, observe=False
                 )
             observations.append(_text_observation(relative, sandbox, stage, text))
             continue
@@ -340,25 +340,92 @@ def _snapshots_from_parts(sandbox, stage, parts):
     return snapshots
 
 
-def _add_formal(formal_checks, seen, observations, sandbox, stage, relative, document, observe=True):
+def _recorded_text(recorded, field, value, reason):
+    if isinstance(value, str) and value:
+        recorded.add(field)
+        return value
+    return Missing(reason)
+
+
+def _content_digest(root, source, relative):
+    if root is None or not isinstance(relative, str) or not relative:
+        return Missing("no content digest recorded")
+    relative_path = Path(relative)
+    if relative_path.is_absolute() or ".." in relative_path.parts:
+        return Missing("input path is not a saved case file")
+    source_path = (Path(root) / source).resolve()
+    root_path = Path(root).resolve()
+    found = []
+    for parent in source_path.parents:
+        candidate = parent / relative_path
+        if candidate.is_file():
+            found.append(candidate)
+        if parent == root_path:
+            break
+    if len(found) != 1:
+        return Missing("input content digest cannot be established")
+    return hashlib.sha256(found[0].read_bytes()).hexdigest()
+
+
+def _formal_check(sandbox, stage, relative, document, root):
+    inputs = document.get("inputs") or {}
+    result = document.get("result")
+    if not isinstance(result, str):
+        return None
+    recorded = {"result"}
+    candidate = inputs.get("candidate") if isinstance(inputs.get("candidate"), str) else ""
+    boundary = inputs.get("boundary") if isinstance(inputs.get("boundary"), str) else ""
+    if candidate:
+        recorded.add("candidate")
+    if boundary:
+        recorded.add("boundary")
+    coverage = Missing("no coverage recorded")
+    raw_coverage = document.get("coverage")
+    domains = raw_coverage.get("domains") if isinstance(raw_coverage, dict) else None
+    if isinstance(domains, list) and domains:
+        coverage = tuple(domains)
+        recorded.add("coverage")
+    assumptions = Missing("no assumptions in this prover result")
+    if "assumptions" in document and document.get("assumptions") is not None:
+        raw_assumptions = document.get("assumptions")
+        assumptions = tuple(raw_assumptions) if isinstance(raw_assumptions, list) else raw_assumptions
+        recorded.add("assumptions")
+    established = set()
+    candidate_digest = _content_digest(root, relative, candidate)
+    boundary_digest = _content_digest(root, relative, boundary)
+    if not isinstance(candidate_digest, Missing):
+        established.add("candidate_digest")
+    if not isinstance(boundary_digest, Missing):
+        established.add("boundary_digest")
+    return FormalCheck(
+        sandbox=sandbox,
+        stage=stage,
+        source=relative,
+        result=result,
+        candidate=candidate,
+        boundary=boundary,
+        when=None,
+        candidate_digest=candidate_digest,
+        boundary_digest=boundary_digest,
+        prover_digest=Missing("no prover digest recorded"),
+        prover_name=Missing("no prover name recorded"),
+        prover_version=_recorded_text(recorded, "prover_version", document.get("prover_version"), "no prover version recorded"),
+        check_type=_recorded_text(recorded, "check_type", document.get("check"), "no check type recorded"),
+        coverage=coverage,
+        assumptions=assumptions,
+        recorded_fields=frozenset(recorded),
+        established_fields=frozenset(established),
+    )
+
+
+def _add_formal(formal_checks, observations, sandbox, stage, relative, document, root, observe=True):
     inputs = document.get("inputs") or {}
     candidate = inputs.get("candidate") or ""
     boundary = inputs.get("boundary") or ""
     result = document.get("result")
-    key = (result, candidate, boundary)
-    if key not in seen and isinstance(result, str):
-        seen.add(key)
-        formal_checks.append(
-            FormalCheck(
-                sandbox=sandbox,
-                stage=stage,
-                source=relative,
-                result=result,
-                candidate=candidate,
-                boundary=boundary,
-                when=None,
-            )
-        )
+    check = _formal_check(sandbox, stage, relative, document, root)
+    if check is not None:
+        formal_checks.append(check)
     if observe:
         name = sandbox if isinstance(sandbox, str) else Missing("this prover result names no sandbox")
         observations.append(
