@@ -70,6 +70,27 @@ Each comparison keeps its own results. `cases/filesystem-boundary/prover-version
 - `provider-attachment/results/detach-observations.txt` is the detachment run on `arcf-detach-dns`. `detach-conclusions.txt` is the separate judgment. The stage files beside them hold the policies, hashes, prover output, runtime output, and logs. `detach-environment.txt` records OpenShell 0.1.12 for that run.
 - `network-boundary/results/observations.txt` is the no-provider network control and the open-connection detach. `conclusions.txt` is the separate judgment. `within.txt`, `exceeds.txt`, the policy JSON, the runtime files, and the logs sit beside them. `environment.txt` records OpenShell 0.1.12.
 
+## Assurance replay
+
+`assurance/` reads the saved case files and compares them. It does not start a sandbox, and it does not change the files in `cases/`. `observations.txt` and `conclusions.txt` stay write-ups. The replay does not turn that prose into findings.
+
+```sh
+python3 -m assurance.replay
+python3 -m unittest assurance.test_replay
+```
+
+A sample keeps the sandbox name, sandbox id, boundary policy, effective policy hash, stored revision, config revision, policy generation, and observation time when that file has them. A field the file does not contain stays missing. Policy generation is the generation in the hold logs. The `runtime-generation` annotation on a create record is a different identifier. A policy-get file has the sandbox name and not the sandbox id. A prover result names its boundary input and not the sandbox's effective hash.
+
+From these records the replay reports:
+
+- Provider attaches on `arcf-provider-net`, `arcf-provider-dns`, `arcf-detach-dns`, and both attaches on `arcf-net-hold`. The stored revision hash stays, the effective hash changes, and a `_provider_` network rule appears. On `arcf-provider-net` the base record at that stage carries the new effective hash beside the base body, which has no provider rule.
+- Startup enrichment on `arcf-net-within` and `arcf-net-exceeds`. The log says the policy was enriched with baseline filesystem paths, and the loaded body adds write `/tmp`. The within file is `within_boundary`. The loaded body against the same boundary is `exceeds_boundary`.
+- Effective-hash returns. `arcf-detach-dns` goes from `948486e1...` to `d80fb307...` and back. `arcf-net-hold` returns to `948486e1...` twice, and the reattach is a return to `edf4a2aa...` between those two. A repeated hash is two samples. The interval between them was not observed, so the replay does not treat the return as uninterrupted enforcement.
+- Reload windows on `arcf-net-hold`. The first detach receipt is complete and the log reaches generation 3, with no tick between the detach command and the reload. The second detach still receives ticks after the command starts and before the reload into generation 5. On `arcf-provider-net`, policy list says stored revision 2, hash `948486e1...`, is loaded, while the sandbox log reloads `429e3997...`. That effective body includes read `/etc`, and `runtime-etc.txt` still records `Permission denied` for `/etc/resolv.conf`. That probe has no timestamp.
+- Evidence stays on the sample that recorded it. The pre-attach `within_boundary` result on `arcf-detach-dns` is stale while the provider hash is in effect, and it is not current again when the hash returns. The HTTP 200 from the attached window is stale for the detached sample. The attached policy body on `arcf-detach-dns` matches the attached bodies saved for `arcf-provider-dns` and for `arcf-provider-net` after the `/etc` revision, under hashes `d80fb307...` and `429e3997...`.
+
+The filesystem runtime record for `arcf-fs-within` has the sandbox name and `2026-12-16T19:50:26Z`. Its hash, sandbox id, config revision, policy generation, and boundary are missing. `nested-write`, `error`, and `rule-limit` are prover results with no sandbox. The `arcf-net-within` create record keeps both versions it contains: admission policy version 2 and `current_policy_version` 0.
+
 Re-run the prover checks with:
 
 ```sh
@@ -84,4 +105,4 @@ OpenShell 0.1.12 is installed with Homebrew. The local gateway uses the Docker d
 
 ## Recorded
 
-The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. No next experiment is chosen.
+The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. No next experiment is chosen.

@@ -108,6 +108,8 @@ The network-boundary control is recorded in `cases/network-boundary/`. No provid
 
 The same folder records provider detach while a curl to the synthetic hold endpoint was still reading. The stored revision stayed version 1. After the reload back to hash `948486e1...`, the sandbox log says the L7 tunnel closed because the policy generation was stale, and a new curl could not resolve the host.
 
+`assurance/` replays those saved files. `assurance/replay.py` reads `cases/`. `assurance/tracker.py` compares the samples. The case files are left as they were. A sample keeps the sandbox name, sandbox id, boundary policy, effective policy hash, stored revision, config revision, policy generation, and observation time when the file has them. A missing field stays missing. A repeated effective hash is two samples with an unobserved interval between them. The write-ups in `observations.txt` and `conclusions.txt` are not parsed into findings. `python3 -m assurance.replay` prints the findings. `python3 -m unittest assurance.test_replay` checks them.
+
 Wait for the owner to choose the next step.
 
 ## What not to produce
