@@ -1,0 +1,28 @@
+=== example.com attached ===
+HTTP/1.1 200 OK
+Date: Thu, 17 Dec 2026 19:17:35 GMT
+Content-Type: text/html; charset=utf-8
+Transfer-Encoding: chunked
+Connection: keep-alive
+Server: cloudflare
+last-modified: Sat, 12 Dec 2026 13:58:34 GMT
+allow: GET, HEAD
+Accept-Ranges: bytes
+Age: 7
+cf-cache-status: HIT
+CF-RAY: a6b844d1bc45176d-SJC
+alt-svc: h3=":443"; ma=86400
+x-openshell-request-id: 18ea71bb-1986-4fac-8e5f-221bc1aac24d
+
+curl: (23) Failure writing output to destination
+exit:23
+=== example.com status ===
+curl: (23) Failure writing output to destination
+example.com http_code=200
+status_exit:23
+=== example.org attached ===
+curl: (7) Failed to connect to example.org port 443 after 2 ms: Couldn't connect to server
+exit:7
+=== token attached ===
+openshell:resolve:env:v10722186398763500385_ARCF_MOCK_TOKEN
+token_exit:0

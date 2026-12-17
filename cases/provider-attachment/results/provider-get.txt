@@ -1,0 +1,8 @@
+Provider:
+
+  Id: 0d2269bd-614f-426e-860e-4538809e9e16
+  Name: arcf-mock-net
+  Type: arcf-mock-net
+  Resource version: 1
+  Credential keys: ARCF_MOCK_TOKEN
+  Config keys: <none>

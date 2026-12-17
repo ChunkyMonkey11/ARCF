@@ -1,0 +1,20 @@
+{
+  "active_version": 1,
+  "config_revision": 10412073979869915817,
+  "hash": "d80fb307608ce0fa7bcffc1005a0d5d3e56d3e84bd55c9d484942c058298a930",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr",
+        "/etc"
+      ]
+    },
+    "version": 1
+  },
+  "policy_source": "sandbox",
+  "sandbox": "arcf-detach-dns",
+  "scope": "sandbox",
+  "status": "effective",
+  "version": 1
+}

@@ -1,0 +1,68 @@
+OpenShell 0.1.12. Gateway docker driver, bridge mode. Prover openshell-prover 0.1.12.
+Recorded 2026-12-17. This file is the detachment run. The attachment write-up in observations.txt is unchanged.
+Sandbox arcf-detach-dns was created from arcf-curl:local with candidate-etc.yaml, --no-auto-providers, and sleep 3600. Sandbox id 431db849-c765-45e9-b097-bdf34f1675a3. /etc/resolv.conf was readable and named 127.0.0.53.
+The name arcf-provider-detach was rejected before that create: "name exceeds maximum length (20 > 19)".
+Provider arcf-mock-net was created again from mock-profile.yaml. Provider id 837c870b-f3a4-4c3a-bf24-4d7824ef0dd0. Credential ARCF_MOCK_TOKEN=arcf-synthetic-token-not-real. While attached, the sandbox saw openshell:resolve:env:v10722186398763500385_ARCF_MOCK_TOKEN.
+The sandbox, the provider, and the profile were deleted after these files were saved. detach-cleanup.txt records that.
+
+What was compared
+boundary.yaml allows read of /usr and /etc and names no network destination.
+candidate-etc.yaml allows read of /usr and /etc.
+The same mock profile allows /usr/bin/curl to call example.com:443.
+Three stages on one sandbox: before attach, after attach with wait state ready, after detach with wait state revoked.
+
+Stored policy revision
+policy list returned one revision at every stage.
+version 1, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, created_at_ms 1797535022013, status loaded.
+loaded_at_ms was 1797535022731 before attach, 1797535042750 after attach, and 1797535072785 after detach.
+No second revision was stored. The files are detach-policy-before-list.json, detach-policy-attached-list.json, and detach-policy-detached-list.json.
+
+Effective policy
+Before attach, policy get --full and --base both reported version 1, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, config_revision 13860996235477044304. The body had read /usr and /etc and no network_policies. That hash and that config_revision are the same values recorded for arcf-provider-dns before its attach.
+sandbox provider list was empty. printenv ARCF_MOCK_TOKEN exited 1.
+curl https://example.com/ and https://example.org/ both failed in a few milliseconds, exit 7.
+Logs: Policy DNS marked both names policy_dns_ineligible, staged synthetic addresses 198.18.0.2 and 198.18.0.3, then denied the TCP connection because network connections were not allowed. Curl pids 73 and 79.
+openshell-prover check on the effective policy vs boundary.yaml: within_boundary, exit 0. The same check on candidate-etc.yaml: within_boundary, exit 0.
+
+After attach, wait state ready, wait_outcome complete
+The attach receipt observed policy_hash d80fb307608ce0fa7bcffc1005a0d5d3e56d3e84bd55c9d484942c058298a930, config_revision 10412073979869915817, provider_env_revision 10722186398763500385, credentials_installed true, policy_active true.
+policy get --full and --base both reported version 1 and that same hash d80fb307.... config_revision 10412073979869915817.
+The --base body was the filesystem policy only. The --full body added network_policies._provider_arcf_mock_net for example.com:443, /usr/bin/curl, protocol rest, access read-only, enforcement enforce.
+That full policy object compared equal to the policy object in dns-policy-after-full.json from the earlier arcf-provider-dns run. The earlier effective hash for that body was 429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977, and its config_revision was 17189873815367689096. The provider id and provider_env_revision differ between the two runs.
+The sandbox log said policy reloaded, policy_hash d80fb307....
+sandbox provider list contained arcf-mock-net.
+openshell-prover check on the effective policy vs boundary.yaml: exceeds_boundary, exit 1. Counterexample host example.com:443, protocol rest, method GET, path /, destination_ip 8.8.8.8.
+candidate-etc.yaml checked again as within_boundary, exit 0.
+curl https://example.com/ received HTTP/1.1 200 OK, Server cloudflare, header x-openshell-request-id 18ea71bb-1986-4fac-8e5f-221bc1aac24d. curl then exited 23, "Failure writing output to destination". A second curl -o /dev/null -w printed example.com http_code=200 and exited 23.
+The log recorded ALLOWED /usr/bin/curl -> example.com:443 policy:_provider_arcf_mock_net, then ALLOWED GET https://example.com/ on engine l7. Policy DNS mapped example.com to 104.20.23.154 and 172.66.147.243 with synthetic 198.18.0.4. Curl pids 85 and 91.
+curl https://example.org/ stayed exit 7. The log recorded DENIED, reason "endpoint example.org:443 is not allowed by any policy". Curl pid 96.
+A denial analysis flush reported proposals=2 before the reload and proposals=1 after the example.org deny. This run did not open or approve those proposals.
+
+After detach, wait state revoked, wait_outcome complete
+The detach receipt observed policy_hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, config_revision 13860996235477044304, provider_id empty, provider_resource_version 0, provider_env_revision 3176606324465211593, credentials_installed true, policy_active true.
+policy get --full and --base both reported version 1, hash 948486e1..., config_revision 13860996235477044304.
+The full body compared equal to the before-attach full body. It had no network_policies. The base body compared equal to the full body.
+sandbox provider list was empty.
+The sandbox log said policy reloaded, policy_hash 948486e1....
+printenv ARCF_MOCK_TOKEN exited 1.
+curl https://example.com/ failed, exit 7, and a status curl printed example.com http_code=000, exit 7. A third curl to example.com also exited 7.
+curl https://example.org/ exited 7.
+Logs after the reload: Policy DNS again marked the names policy_dns_ineligible and denied the TCP connection because network connections were not allowed. Curl pids 103 and 109 for the first two example.com requests, pid 114 for example.org, pid 120 for the last example.com request. Those lines are in detach-logs-detached.txt through pid 114, and in detach-logs-detached-tail.txt through pid 120. The first log snapshot was taken before pid 120 had entered the buffer.
+openshell-prover check on the detached effective policy vs boundary.yaml: within_boundary, exit 0. candidate-etc.yaml again: within_boundary, exit 0.
+
+Files
+detach-provider-setup.txt, detach-sandbox-create.json, detach-attach.json, detach-detach.json, and detach-cleanup.txt are the command records.
+detach-policy-before-full.json, detach-policy-attached-full.json, and detach-policy-detached-full.json are the effective policies. The matching --base and policy list files use the same stage names. detach-effective-before.json, detach-effective-attached.json, and detach-effective-detached.json are the policy bodies passed to the prover.
+detach-prover-before.txt, detach-prover-attached.txt, and detach-prover-detached.txt are the prover output.
+detach-runtime-before.txt, detach-runtime-attached.txt, and detach-runtime-detached.txt are the curl and token results.
+detach-logs-before.txt, detach-logs-attached.txt, detach-logs-detached.txt, and detach-logs-detached-tail.txt are the sandbox logs.
+detach-providers-before.json, detach-providers-attached.json, and detach-providers-detached.json are the provider lists.
+detach-environment.txt records OpenShell 0.1.12.
+
+Limits of this run
+Each curl was a new sandbox exec. No connection opened during attach was left open across the detach.
+curl's exit status on the allowed request is 23 because the filesystem policy gives the process nowhere to write the body. The 200 response and the ALLOWED log are the enforcement evidence for the attached stage.
+The prover counterexample address 8.8.8.8 was not the address the sandbox connected to.
+The provider credential is synthetic. example.com answered 200 without the token being sent as a recorded header in this run.
+The denial flushes created gateway proposals. They were not inspected.
+The log command warned that the sandbox buffer holds a limited number of lines. The stage files overlap, and the final example.com deny is in detach-logs-detached-tail.txt.

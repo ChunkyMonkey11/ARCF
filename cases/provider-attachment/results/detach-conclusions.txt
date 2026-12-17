@@ -1,0 +1,26 @@
+OpenShell 0.1.12. Conclusions from the detachment run recorded in detach-observations.txt. The measurements are in that file.
+
+On arcf-detach-dns, using candidate-etc.yaml and provider arcf-mock-net:
+
+The effective policy hash returned to its original value. Before attach and after detach, policy get --full, policy get --base, and the sandbox reload log all reported 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca. The detach receipt reported that same hash. config_revision returned to 13860996235477044304 with it.
+
+The provider-added network permission was removed. After detach the full policy body matched the before-attach body, network_policies was absent, and sandbox provider list was empty.
+
+The prover returned within_boundary again. openshell-prover check on the detached effective policy against boundary.yaml exited 0. During attachment that same check on the effective policy exited 1, exceeds_boundary, with the example.com:443 rest counterexample.
+
+Runtime requests to the previously permitted endpoint were denied. After the reload to 948486e1..., three new curls to https://example.com/ exited 7. The log reason was "network connections not allowed by policy", for curl pids 103, 109, and 120. During attachment the same URL received HTTP 200 under policy:_provider_arcf_mock_net.
+
+The stored policy revision stayed version 1 with hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca and created_at_ms 1797535022013 through attach and detach. loaded_at_ms changed at each reload. policy list did not add a revision.
+
+Restoring that effective hash leaves fresh runtime verification still required.
+
+In this sandbox the restored hash lined up with a restored full policy body, a within_boundary prover result on that body, and new denies of example.com. Those checks were made after detach. The earlier within_boundary result on candidate-etc.yaml was also true while the sandbox was attached and example.com returned HTTP 200. The pre-attach deny lines are the lines for curl pids 73 and 79. They describe that earlier window. The post-detach denies are later lines, recorded after the reload log for 948486e1....
+
+The effective hash is also a weak stand-in for the policy document once a provider is attached. The attached full policy in this run compared equal to the policy object saved in dns-policy-after-full.json. The hashes were d80fb307608ce0fa7bcffc1005a0d5d3e56d3e84bd55c9d484942c058298a930 here and 429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977 in the earlier sandbox. The provider id, provider_env_revision, and config_revision differed. The no-provider hash 948486e1... matched in both sandboxes. A return to 948486e1... shows this gateway's hash input went back to the no-provider value seen for this filesystem policy. It does not, across provider instances, name the document the prover checked.
+
+The detach receipt reported the restored hash and credentials_installed true in one observed object, with provider_id empty and provider_env_revision 3176606324465211593. A following exec's printenv ARCF_MOCK_TOKEN exited 1. The hash in that receipt left the credential state of the new process to a separate observation.
+
+policy get --base, while the provider was attached, returned the filesystem body and the attached hash d80fb307.... The allow was in the full policy. After detach, the full and base bodies matched. The hash, the full body, and a new request were all read for the detached stage.
+
+What this makes safe to build on
+Detachment on this OpenShell 0.1.12 gateway put the effective policy, its hash, and the config revision back to the pre-attach values, and a new curl to example.com was denied. The stored revision number and stored revision hash stayed on version 1 throughout. Assurance for the sandbox after that change is the new prover check on the full effective policy together with the new request. The within_boundary result saved before attach remains the result for the file and for the restored body. The requests after the reload are the evidence that example.com was denied again.

@@ -1,0 +1,62 @@
+{
+  "annotations": {
+    "internal.openshell.ai/auth-epoch": "1",
+    "internal.openshell.ai/gateway-token-id": "4d9b123d-c5b5-439d-b2b1-025b87dd7a66",
+    "internal.openshell.ai/isolation-backend": "openshell-sandbox",
+    "internal.openshell.ai/runtime-generation": "fb2f33c8-fbc9-44b8-886c-c7cecabe5435"
+  },
+  "conditions": [
+    {
+      "last_transition_time": "",
+      "message": "Supervisor session connected",
+      "reason": "DependenciesReady",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "last_transition_time": "",
+      "message": "",
+      "reason": "ConfigurationAccepted",
+      "status": "True",
+      "type": "ConfigurationReady"
+    }
+  ],
+  "configuration_admission": {
+    "config_revision": 1383633096215821751,
+    "error": "",
+    "policy_hash": "91acadc7d56c13cd097146726848ac63508d6424b87f6e3a3c3b77b748c443fe",
+    "policy_version": 2,
+    "provider_env_revision": 3176606324465211593,
+    "state": "accepted"
+  },
+  "created_at": "2026-12-17 19:29:33",
+  "created_from_workload_template": null,
+  "current_policy_version": 0,
+  "endpoint_statuses": [],
+  "exit_code": null,
+  "host_key_fingerprint": "SHA256:U809vjVEcMxztEPEjnVWHd9fzo3I2dvFNI5OHaXapzc",
+  "id": "209d8a6a-31e3-4cc4-ae98-4456c3afcc14",
+  "labels": {},
+  "last_token_grant_failure": null,
+  "name": "arcf-net-within",
+  "phase": "Ready",
+  "provisioning": {
+    "admission_start_time": "2026-12-17T19:29:34.163Z",
+    "attempt_id": "d72f4072-eaff-4323-b460-8a6070cf6ce2",
+    "cleanup_completed_time": null,
+    "cleanup_error": "",
+    "cleanup_retry_time": null,
+    "configuration_change_id": "11cd547eb6933778e4481ff787b0ab625ec5b91fd1c7d2994d028feacae8eef0",
+    "configuration_change_time": "2026-12-17T19:29:34.168Z",
+    "deadline": null,
+    "driver_operation_id": "f77f1c8d-4c1f-43a2-8d16-fa432a73b1cc",
+    "driver_operation_pending": false,
+    "first_rejection_time": null,
+    "phase": "ready",
+    "preparation_deadline": "2026-12-17T19:59:33.498Z",
+    "timeout_time": null
+  },
+  "resource_version": 9,
+  "service_urls": {},
+  "workspace": "default"
+}

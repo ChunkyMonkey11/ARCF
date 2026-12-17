@@ -1,0 +1,39 @@
+{
+  "active_version": 1,
+  "config_revision": 1389105102115048751,
+  "hash": "edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef44ca8d663ab",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr",
+        "/etc"
+      ]
+    },
+    "network_policies": {
+      "_provider_arcf_hold_net": {
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ],
+        "endpoints": [
+          {
+            "access": "read-only",
+            "enforcement": "enforce",
+            "host": "host.docker.internal",
+            "port": 18081,
+            "protocol": "rest"
+          }
+        ],
+        "name": "_provider_arcf_hold_net"
+      }
+    },
+    "version": 1
+  },
+  "policy_source": "sandbox",
+  "sandbox": "arcf-net-hold",
+  "scope": "sandbox",
+  "status": "effective",
+  "version": 1
+}

@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "exceeds_boundary",
+  "exit_code": 1,
+  "inputs": {
+    "candidate": "results/within-effective.json",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": {
+    "domain": "filesystem",
+    "access": "write",
+    "path": "/tmp"
+  },
+  "reason_code": null,
+  "reason": null
+}

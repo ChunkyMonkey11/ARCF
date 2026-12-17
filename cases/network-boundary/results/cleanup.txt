@@ -1,0 +1,14 @@
+=== delete hold sandbox ===
+✓ Sandbox arcf-net-hold deletion accepted; cleanup is pending
+sandbox_delete_exit:0
+=== delete provider ===
+✓ Deleted provider arcf-hold-net
+provider_delete_exit:0
+=== delete profile ===
+✓ Deleted provider profile arcf-hold-net
+profile_delete_exit:0
+=== remaining ===
+No sandboxes found.
+No providers found.
+No profiles found.
+2026-12-17T19:34:28Z

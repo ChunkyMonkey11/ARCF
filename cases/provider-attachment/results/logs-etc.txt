@@ -1,0 +1,45 @@
+[1797534490.637] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=b2f377fe-cf99-467e-9032-4d8fc3d5d3ab, target=unix:/run/openshell/ssh.sock)
+[1797534490.637] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534490.659] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(95)
+[1797534490.662] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(95) [exit:0]
+[1797534490.663] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=b2f377fe-cf99-467e-9032-4d8fc3d5d3ab, target=unix:/run/openshell/ssh.sock)
+[1797534490.692] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=f7ff1525-a332-45aa-b93c-8ac1e7319d0c, target=unix:/run/openshell/ssh.sock)
+[1797534490.692] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534490.702] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(96)
+[1797534490.715] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=104.20.23.154:443 reason=endpoint 104.20.23.154:443 is not allowed by any policy
+[1797534490.716] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(96) -> 104.20.23.154:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534490.717] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(96) [exit:7]
+[1797534490.717] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=f7ff1525-a332-45aa-b93c-8ac1e7319d0c, target=unix:/run/openshell/ssh.sock)
+[1797534490.744] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=f352f1c7-d59a-45de-b146-2c56f71451a7, target=unix:/run/openshell/ssh.sock)
+[1797534490.744] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534490.752] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(99)
+[1797534490.759] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=104.20.26.136:443 reason=endpoint 104.20.26.136:443 is not allowed by any policy
+[1797534490.759] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(99) -> 104.20.26.136:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534490.760] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(99) [exit:7]
+[1797534490.761] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=f352f1c7-d59a-45de-b146-2c56f71451a7, target=unix:/run/openshell/ssh.sock)
+[1797534490.787] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=b07d83cf-5244-482f-a446-4ad51fab8a76, target=unix:/run/openshell/ssh.sock)
+[1797534490.787] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534490.794] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(101)
+[1797534490.801] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=104.20.23.154:443 reason=endpoint 104.20.23.154:443 is not allowed by any policy
+[1797534490.801] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(101) -> 104.20.23.154:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534490.802] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(101) [exit:7]
+[1797534490.802] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=b07d83cf-5244-482f-a446-4ad51fab8a76, target=unix:/run/openshell/ssh.sock)
+[1797534490.828] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=ba71cc3b-fb0f-414f-b959-a90d3b58193b, target=unix:/run/openshell/ssh.sock)
+[1797534490.828] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534490.836] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(103)
+[1797534490.843] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(103) [exit:6]
+[1797534490.843] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=ba71cc3b-fb0f-414f-b959-a90d3b58193b, target=unix:/run/openshell/ssh.sock)
+[1797534492.051] [sandbox] [INFO ] [openshell_supervisor] Flushed denial analysis to gateway proposals=2 sandbox_name=arcf-provider-net summaries=2
+[1797534518.722] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=11e9f22f-50e7-4ef7-b872-26033e2fa858, target=unix:/run/openshell/ssh.sock)
+[1797534518.722] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534518.731] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(106)
+[1797534518.740] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=104.20.23.154:443 reason=endpoint 104.20.23.154:443 is not allowed by any policy
+[1797534518.740] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(106) -> 104.20.23.154:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534518.742] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(106) [exit:7]
+[1797534518.743] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=11e9f22f-50e7-4ef7-b872-26033e2fa858, target=unix:/run/openshell/ssh.sock)
+[1797534522.051] [sandbox] [INFO ] [openshell_supervisor] Flushed denial analysis to gateway proposals=1 sandbox_name=arcf-provider-net summaries=1
+[1797534542.195] [sandbox] [OCSF ] [ocsf] CONFIG:DETECTED [INFO] Settings poll: config change detected [old_revision:7055991009253426338 new_revision:17189873815367689096 policy_changed:true provider_env_changed:true]
+[1797534542.203] [sandbox] [INFO ] [openshell_supervisor_network::opa] Configured OPA runtime binary identity mode require_binary_identity=true source=proto
+[1797534542.204] [sandbox] [OCSF ] [ocsf] CONFIG:CONFIGURED [INFO] OPA runtime binary identity mode configured [source:proto require_binary_identity:true] [source:proto]
+[1797534542.208] [sandbox] [OCSF ] [ocsf] CONFIG:LOADED [INFO] Policy reloaded successfully [policy_hash:429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977] [hash:429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977]
+[1797534542.212] [sandbox] [WARN ] [openshell_supervisor::endpoint_status] Endpoint status report failed transiently; retaining immutable snapshot attempt=1 error=code: 'The system is not in a state required for the operation's execution', message: "tool server endpoint status revisions do not match the current sandbox configuration"

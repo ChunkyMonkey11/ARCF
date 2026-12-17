@@ -1,0 +1,32 @@
+=== prover effective detached ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+exit:0
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "within_boundary",
+  "exit_code": 0,
+  "inputs": {
+    "candidate": "results/detach-effective-detached.json",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": null,
+  "reason": null
+}
+json_exit:0
+=== prover original file after detach ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+file_exit:0

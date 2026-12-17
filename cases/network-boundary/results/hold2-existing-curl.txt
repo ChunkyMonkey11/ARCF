@@ -1,0 +1,32 @@
+start_epoch 1797535998.020459000
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0tick 0 server_time=1797535998.113 port=18081
+tick 1 server_time=1797535998.616 port=18081
+tick 2 server_time=1797535999.119 port=18081
+100   135    0   135    0     0    131      0 --:--:--  0:00:01 --:--:--   131tick 3 server_time=1797535999.624 port=18081
+tick 4 server_time=1797536000.129 port=18081
+100   225    0   225    0     0    110      0 --:--:--  0:00:02 --:--:--   110tick 5 server_time=1797536000.633 port=18081
+100   315    0   315    0     0    103      0 --:--:--  0:00:03 --:--:--   103tick 6 server_time=1797536001.138 port=18081
+tick 7 server_time=1797536001.642 port=18081
+tick 8 server_time=1797536002.146 port=18081
+100   405    0   405    0     0     99      0 --:--:--  0:00:04 --:--:--    99tick 9 server_time=1797536002.649 port=18081
+tick 10 server_time=1797536003.152 port=18081
+100   496    0   496    0     0     98      0 --:--:--  0:00:05 --:--:--    98tick 11 server_time=1797536003.654 port=18081
+tick 12 server_time=1797536004.158 port=18081
+100   588    0   588    0     0     96      0 --:--:--  0:00:06 --:--:--    89tick 13 server_time=1797536004.662 port=18081
+tick 14 server_time=1797536005.168 port=18081
+100   680    0   680    0     0     96      0 --:--:--  0:00:07 --:--:--    90tick 15 server_time=1797536005.673 port=18081
+tick 16 server_time=1797536006.178 port=18081
+100   772    0   772    0     0     95      0 --:--:--  0:00:08 --:--:--    90tick 17 server_time=1797536006.683 port=18081
+tick 18 server_time=1797536007.188 port=18081
+100   864    0   864    0     0     95      0 --:--:--  0:00:09 --:--:--    91tick 19 server_time=1797536007.693 port=18081
+tick 20 server_time=1797536008.198 port=18081
+100   956    0   956    0     0     94      0 --:--:--  0:00:10 --:--:--    91tick 21 server_time=1797536008.701 port=18081
+tick 22 server_time=1797536009.204 port=18081
+100  1048    0  1048    0     0     94      0 --:--:--  0:00:11 --:--:--    91tick 23 server_time=1797536009.707 port=18081
+tick 24 server_time=1797536010.210 port=18081
+100  1140    0  1140    0     0     94      0 --:--:--  0:00:12 --:--:--    91100  1140    0  1140    0     0     91      0 --:--:--  0:00:12 --:--:--    84
+curl: (18) transfer closed with outstanding read data remaining
+exit:18
+end_epoch 1797536010.566710000

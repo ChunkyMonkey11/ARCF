@@ -1,0 +1,20 @@
+{
+  "active_version": 1,
+  "config_revision": 13860996235477044304,
+  "hash": "948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr",
+        "/etc"
+      ]
+    },
+    "version": 1
+  },
+  "policy_source": "sandbox",
+  "sandbox": "arcf-net-hold",
+  "scope": "sandbox",
+  "status": "effective",
+  "version": 1
+}

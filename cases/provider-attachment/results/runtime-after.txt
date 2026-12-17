@@ -1,0 +1,15 @@
+=== env token ===
+openshell:resolve:env:v12550612535109509414_ARCF_MOCK_TOKEN
+exit:0
+=== example.com resolve insecure ===
+curl: (7) Failed to connect to example.com port 443 after 0 ms: Couldn't connect to server
+exit:7
+=== example.org resolve insecure ===
+curl: (7) Failed to connect to example.org port 443 after 0 ms: Couldn't connect to server
+exit:7
+=== example.com resolve verified tls ===
+curl: (7) Failed to connect to example.com port 443 after 0 ms: Couldn't connect to server
+exit:7
+=== example.com name only ===
+curl: (6) Could not resolve host: example.com
+exit:6

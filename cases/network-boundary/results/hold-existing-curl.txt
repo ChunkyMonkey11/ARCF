@@ -1,0 +1,43 @@
+start_epoch 1797535910.298131000
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0tick 0 server_time=1797535910.387 port=18081
+tick 1 server_time=1797535910.892 port=18081
+100    90    0    90    0     0    175      0 --:--:-- --:--:-- --:--:--   175tick 2 server_time=1797535911.397 port=18081
+tick 3 server_time=1797535911.900 port=18081
+100   180    0   180    0     0    118      0 --:--:--  0:00:01 --:--:--   118tick 4 server_time=1797535912.402 port=18081
+tick 5 server_time=1797535912.907 port=18081
+100   270    0   270    0     0    106      0 --:--:--  0:00:02 --:--:--   106tick 6 server_time=1797535913.413 port=18081
+100   360    0   360    0     0    101      0 --:--:--  0:00:03 --:--:--   101tick 7 server_time=1797535913.915 port=18081
+tick 8 server_time=1797535914.421 port=18081
+tick 9 server_time=1797535914.924 port=18081
+100   450    0   450    0     0     99      0 --:--:--  0:00:04 --:--:--    99tick 10 server_time=1797535915.425 port=18081
+tick 11 server_time=1797535915.927 port=18081
+100   542    0   542    0     0     97      0 --:--:--  0:00:05 --:--:--    89tick 12 server_time=1797535916.432 port=18081
+tick 13 server_time=1797535916.934 port=18081
+100   634    0   634    0     0     96      0 --:--:--  0:00:06 --:--:--    90tick 14 server_time=1797535917.439 port=18081
+tick 15 server_time=1797535917.944 port=18081
+100   726    0   726    0     0     95      0 --:--:--  0:00:07 --:--:--    90tick 16 server_time=1797535918.445 port=18081
+tick 17 server_time=1797535918.950 port=18081
+100   818    0   818    0     0     95      0 --:--:--  0:00:08 --:--:--    90tick 18 server_time=1797535919.455 port=18081
+100   910    0   910    0     0     94      0 --:--:--  0:00:09 --:--:--    91tick 19 server_time=1797535919.960 port=18081
+tick 20 server_time=1797535920.462 port=18081
+100  1002    0  1002    0     0     94      0 --:--:--  0:00:10 --:--:--    91tick 21 server_time=1797535920.965 port=18081
+tick 22 server_time=1797535921.471 port=18081
+tick 23 server_time=1797535921.973 port=18081
+100  1094    0  1094    0     0     94      0 --:--:--  0:00:11 --:--:--    91tick 24 server_time=1797535922.478 port=18081
+tick 25 server_time=1797535922.983 port=18081
+100  1186    0  1186    0     0     94      0 --:--:--  0:00:12 --:--:--    91tick 26 server_time=1797535923.488 port=18081
+tick 27 server_time=1797535923.993 port=18081
+100  1278    0  1278    0     0     93      0 --:--:--  0:00:13 --:--:--    91tick 28 server_time=1797535924.498 port=18081
+tick 29 server_time=1797535925.002 port=18081
+100  1370    0  1370    0     0     93      0 --:--:--  0:00:14 --:--:--    91tick 30 server_time=1797535925.506 port=18081
+tick 31 server_time=1797535926.010 port=18081
+100  1462    0  1462    0     0     93      0 --:--:--  0:00:15 --:--:--    91tick 32 server_time=1797535926.515 port=18081
+tick 33 server_time=1797535927.018 port=18081
+100  1554    0  1554    0     0     93      0 --:--:--  0:00:16 --:--:--    91tick 34 server_time=1797535927.523 port=18081
+tick 35 server_time=1797535928.027 port=18081
+100  1646    0  1646    0     0     93      0 --:--:--  0:00:17 --:--:--    91100  1646    0  1646    0     0     91      0 --:--:--  0:00:18 --:--:--    83
+curl: (28) Operation timed out after 18005 milliseconds with 1646 bytes received
+exit:28
+end_epoch 1797535928.401846000

@@ -1,0 +1,62 @@
+{
+  "annotations": {
+    "internal.openshell.ai/auth-epoch": "1",
+    "internal.openshell.ai/gateway-token-id": "d8298fb5-21cc-4933-88f6-eb6a9fe4872e",
+    "internal.openshell.ai/isolation-backend": "openshell-sandbox",
+    "internal.openshell.ai/runtime-generation": "1d21a2ce-8355-4e63-95a8-e0aef6c037b6"
+  },
+  "conditions": [
+    {
+      "last_transition_time": "",
+      "message": "Supervisor session connected",
+      "reason": "DependenciesReady",
+      "status": "True",
+      "type": "Ready"
+    },
+    {
+      "last_transition_time": "",
+      "message": "",
+      "reason": "ConfigurationAccepted",
+      "status": "True",
+      "type": "ConfigurationReady"
+    }
+  ],
+  "configuration_admission": {
+    "config_revision": 17542910595762401997,
+    "error": "",
+    "policy_hash": "f95713bdc9d67305a83da30b13e35ceb6c5354d52112c4b36737046ed20a4ce2",
+    "policy_version": 1,
+    "provider_env_revision": 3176606324465211593,
+    "state": "accepted"
+  },
+  "created_at": "2026-12-17 19:06:11",
+  "created_from_workload_template": null,
+  "current_policy_version": 1,
+  "endpoint_statuses": [],
+  "exit_code": null,
+  "host_key_fingerprint": "SHA256:w8y6cJliOtpbypImQ5JTnavY1ldtwYrWxeD3DbaBL64",
+  "id": "7901d507-0979-4ad6-8a45-0f2518b53155",
+  "labels": {},
+  "last_token_grant_failure": null,
+  "name": "arcf-provider-net",
+  "phase": "Ready",
+  "provisioning": {
+    "admission_start_time": "2026-12-17T19:06:12.005Z",
+    "attempt_id": "1ff17476-facb-4790-b6d4-08b366774a0b",
+    "cleanup_completed_time": null,
+    "cleanup_error": "",
+    "cleanup_retry_time": null,
+    "configuration_change_id": "6df647e737053a108fa05d4763a7c81202b9d490844dd3dd9d7a9cb9a9ddb632",
+    "configuration_change_time": "2026-12-17T19:06:11.152Z",
+    "deadline": null,
+    "driver_operation_id": "e1614c05-6d29-4e43-91cd-c2ebd99c369e",
+    "driver_operation_pending": false,
+    "first_rejection_time": null,
+    "phase": "ready",
+    "preparation_deadline": "2026-12-17T19:36:11.152Z",
+    "timeout_time": null
+  },
+  "resource_version": 10,
+  "service_urls": {},
+  "workspace": "default"
+}

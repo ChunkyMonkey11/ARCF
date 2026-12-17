@@ -1,0 +1,28 @@
+=== versions ===
+openshell 0.1.12
+openshell-prover 0.1.12
+=== status ===
+Server Status
+
+  Gateway: openshell
+  Server: https://localhost:17670
+  Status: Connected
+  Authentication: Authenticated (mTLS transport)
+  Version: 0.1.12
+=== profile import ===
+Imported 1 provider profile.
+import_exit:0
+=== provider create ===
+✓ Created provider arcf-mock-net
+create_provider_exit:0
+=== provider get ===
+Provider:
+
+  Id: 837c870b-f3a4-4c3a-bf24-4d7824ef0dd0
+  Name: arcf-mock-net
+  Type: arcf-mock-net
+  Resource version: 1
+  Credential keys: ARCF_MOCK_TOKEN
+  Config keys: <none>
+=== recorded ===
+2026-12-17T19:16:54Z

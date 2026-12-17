@@ -1,0 +1,19 @@
+id: arcf-mock-net
+display_name: ARCF mock network
+description: Synthetic provider that allows curl to read https://example.com:443
+category: other
+credentials:
+  - name: api_token
+    description: Synthetic token, not a real credential
+    env_vars: [ARCF_MOCK_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+endpoints:
+  - host: example.com
+    port: 443
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+binaries:
+  - /usr/bin/curl

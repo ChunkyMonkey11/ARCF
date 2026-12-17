@@ -1,0 +1,39 @@
+{
+  "active_version": 2,
+  "created_at_ms": 1797535802654,
+  "hash": "a7b102ecc34206883495f2744992067409061a2a7e1d6f71bde018c7050ad06b",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr",
+        "/etc"
+      ]
+    },
+    "network_policies": {
+      "synthetic": {
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ],
+        "endpoints": [
+          {
+            "host": "host.docker.internal",
+            "port": 18081
+          },
+          {
+            "host": "host.docker.internal",
+            "port": 18083
+          }
+        ],
+        "name": "synthetic"
+      }
+    },
+    "version": 1
+  },
+  "sandbox": "arcf-net-exceeds",
+  "scope": "sandbox",
+  "status": "superseded",
+  "version": 1
+}

@@ -1,0 +1,29 @@
+=== port 18081 fresh ===
+1797535863
+HTTP/1.1 200 OK
+Server: BaseHTTP/0.6 Python/3.9.6
+Date: Thu, 17 Dec 2026 19:31:03 GMT
+Content-Type: text/plain
+Content-Length: 48
+X-Arcf-Port: 18081
+
+ok port=18081 path=/ server_time=1797535863.681
+exit:0
+=== port 18082 fresh ===
+1797535863
+curl: (7) Failed to connect to host.docker.internal port 18082 after 1 ms: Couldn't connect to server
+exit:7
+=== port 18083 fresh ===
+1797535863
+HTTP/1.1 200 OK
+Server: BaseHTTP/0.6 Python/3.9.6
+Date: Thu, 17 Dec 2026 19:31:03 GMT
+Content-Type: text/plain
+Content-Length: 48
+X-Arcf-Port: 18083
+
+ok port=18083 path=/ server_time=1797535863.763
+exit:0
+=== write /tmp ===
+arcf
+write_exit:0

@@ -1,0 +1,11 @@
+openshell openshell 0.1.12
+openshell-prover openshell-prover 0.1.12
+Server Status
+
+  Gateway: openshell
+  Server: https://localhost:17670
+  Status: Connected
+  Authentication: Authenticated (mTLS transport)
+  Version: 0.1.12
+2026-12-17T19:19:31Z
+Sandbox arcf-detach-dns, provider arcf-mock-net, and profile arcf-mock-net were deleted after the detachment files were saved.

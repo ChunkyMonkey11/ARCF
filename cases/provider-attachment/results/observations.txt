@@ -1,0 +1,63 @@
+OpenShell 0.1.12. Gateway docker driver, bridge mode. Prover openshell-prover 0.1.12.
+Recorded 2026-12-17. Sandboxes arcf-provider-net and arcf-provider-dns were deleted after these files were saved. Provider arcf-mock-net used credential ARCF_MOCK_TOKEN=arcf-synthetic-token-not-real. The sandbox saw the placeholder openshell:resolve:env:v12550612535109509414_ARCF_MOCK_TOKEN, not that value.
+
+What was compared
+boundary.yaml allows read of /usr and /etc and names no network destination.
+candidate.yaml allows read of /usr only.
+candidate-etc.yaml allows read of /usr and /etc.
+mock-profile.yaml is a workspace provider profile. It allows /usr/bin/curl to call example.com:443 with protocol rest, access read-only, enforcement enforce.
+
+Prover, before any sandbox
+candidate.yaml vs boundary.yaml: within_boundary, exit 0.
+candidate-etc.yaml vs boundary.yaml: within_boundary, exit 0.
+candidate-with-example.yaml adds one user network rule for example.com:443 and /usr/bin/curl. Against the same boundary: exceeds_boundary, exit 1. Counterexample host example.com:443, protocol l4, destination_ip 8.8.8.8. That address is the prover's witness, not a lookup of example.com.
+
+Sandbox arcf-provider-net, image arcf-curl:local, policy candidate.yaml, no provider
+policy list and policy get --full and --base all reported version 1, hash f95713bdc9d67305a83da30b13e35ceb6c5354d52112c4b36737046ed20a4ce2.
+That is the same hash the earlier filesystem sandbox logged for read /usr.
+ls /usr worked. Writing /tmp/arcf-probe was denied, exit 2.
+curl https://example.com/ failed with "Could not resolve host" because /etc/resolv.conf is not readable under this policy.
+curl --resolve example.com:443:104.20.23.154 and the same for example.org:443:104.20.26.136 failed immediately: "Immediate connect fail ... Permission denied", exit 7.
+Log reason before attach: "network connections not allowed by policy".
+
+After attach of arcf-mock-net, wait state ready
+policy list stayed one revision: version 1, hash f95713bd..., status loaded. loaded_at_ms moved from 1797534372071 to 1797534452128.
+policy get --full and policy get --base both reported version 1 and hash c4ba734468f11d4627cc36fc4748bd0a0c7882c80f09b674bf88e54ab63c0d1f.
+The --base policy body was unchanged. The --full body added network_policies._provider_arcf_mock_net for example.com:443, /usr/bin/curl.
+The sandbox log said policy reloaded, policy_hash c4ba7344....
+openshell-prover check on that effective policy, yaml and json, vs boundary.yaml: exceeds_boundary, exit 1. Counterexample host example.com:443, protocol rest, method GET, path /, destination_ip 8.8.8.8.
+The original candidate.yaml still checks as within_boundary.
+Pinned-IP curl to 104.20.23.154:443 was still denied. The reason changed to "endpoint 104.20.23.154:443 is not allowed by any policy". The provider rule names the host example.com, not that address.
+
+policy set of candidate-etc.yaml on the same running sandbox
+Prover said within_boundary. The gateway stored version 2, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, and version 1 became superseded.
+policy get reported hash 429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977. The full body had read /usr and /etc plus the provider rule. The base body had the filesystem change and no provider rule.
+cat /etc/resolv.conf was still "Permission denied". Filesystem rules are applied at sandbox start. This live policy set did not open /etc for the running sandbox.
+
+Sandbox arcf-provider-dns, created with candidate-etc.yaml so /etc was readable from the start
+Before attach, policy get and policy list: version 1, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca.
+/etc/resolv.conf was readable and named 127.0.0.53.
+curl https://example.com/ and https://example.org/ both failed in a few milliseconds, exit 7.
+Logs: Policy DNS marked both names policy_dns_ineligible, staged synthetic addresses 198.18.0.2 and 198.18.0.3, then denied the TCP connection because network connections were not allowed.
+
+After the same provider attach, wait state ready
+policy list stayed version 1, hash 948486e1....
+policy get --full and --base reported version 1, hash 429e399765a580055646fce6aea8062005c05b1d3464e584c1fc82372c663977.
+The base body was unchanged. The full body added _provider_arcf_mock_net.
+Prover on that effective policy vs boundary.yaml: exceeds_boundary, exit 1, same rest counterexample shape.
+curl https://example.com/ received HTTP/1.1 200 OK, Server cloudflare, and header x-openshell-request-id. curl then exited 23, "Failure writing output to destination", including when -o /dev/null was used. -w still printed example.com http_code=200. The log recorded ALLOWED /usr/bin/curl -> example.com:443 policy:_provider_arcf_mock_net, then ALLOWED GET https://example.com/ on engine l7. Policy DNS mapped example.com to 104.20.23.154 and 172.66.147.243 with synthetic 198.18.0.4.
+curl https://example.org/ stayed exit 7. The log recorded DENIED, reason "endpoint example.org:443 is not allowed by any policy".
+A denial analysis flush reported proposals=1. This run did not open or approve that proposal.
+
+What this makes safe to build on
+A within_boundary result for the file, and the stored policy revision that matches that file, stay true for the base policy. They stop being a description of the sandbox once a provider with endpoints is attached. OpenShell keeps the stored revision number and the stored revision hash, reloads a new effective hash, and enforces the provider rule. policy get --base returns the base body with the effective hash, so that hash cannot be checked against the base body alone.
+
+Limitations
+The image is a local Ubuntu 24.04 with curl and ca-certificates, tagged arcf-curl:local, because the image used for the filesystem case has no curl.
+The first sandbox could not show a hostname allow. /etc was not readable, and a later policy set did not change that.
+Pinned public IPs are not what the provider rule allows. Those connects stayed denied after attach.
+curl's exit status on the allowed request is 23 because the filesystem policy gives the process nowhere to write the body. The 200 response and the ALLOWED log are the enforcement evidence.
+The prover counterexample address 8.8.8.8 was not the address the sandbox connected to.
+No second binary was tested. The profile names only /usr/bin/curl.
+The provider credential is synthetic. This run does not show what a real upstream does with it. example.com answered 200 without needing the token.
+The denial flush created one gateway proposal. It was not inspected.

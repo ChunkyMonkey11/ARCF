@@ -1,0 +1,12 @@
+=== verbose example.com after attach ===
+* Added example.com:443:104.20.23.154 to DNS cache
+* Hostname example.com was found in DNS cache
+  % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current
+                                 Dload  Upload   Total   Spent    Left  Speed
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0*   Trying 104.20.23.154:443...
+* Immediate connect fail for 104.20.23.154: Permission denied
+* Failed to connect to example.com port 443 after 0 ms: Couldn't connect to server
+  0     0    0     0    0     0      0      0 --:--:-- --:--:-- --:--:--     0
+* Closing connection
+curl: (7) Failed to connect to example.com port 443 after 0 ms: Couldn't connect to server
+exit:7

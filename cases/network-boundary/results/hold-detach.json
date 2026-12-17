@@ -1,0 +1,44 @@
+{
+  "mutation_id": "5c6dde73-5e27-4c2b-85fc-46a3556e4847",
+  "targets": [
+    {
+      "evaluated_time": "2026-12-17T19:32:10.706996Z",
+      "network_instance_id": "8c604d4a-f7ba-4b46-85a4-3d8538d32dfa",
+      "observed": {
+        "attachment_epoch": "5c6dde73-5e27-4c2b-85fc-46a3556e4847",
+        "config_revision": "13860996235477044304",
+        "credentials_installed": true,
+        "launch_environment_installed": true,
+        "policy_active": true,
+        "policy_hash": "948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca",
+        "process_instance_id": "44b4b5bc-9624-081b-5561-d9d922477544",
+        "provider_env_revision": "3176606324465211593",
+        "reason": "unspecified",
+        "sequence": "16",
+        "session_id": "df9fa067-a0de-484a-8649-78811ed0a64e"
+      },
+      "observed_time": "2026-12-17T19:32:10.468303Z",
+      "reason": "unspecified",
+      "receipt": {
+        "desired": {
+          "attachment_epoch": "5c6dde73-5e27-4c2b-85fc-46a3556e4847",
+          "config_revision": "13860996235477044304",
+          "policy_hash": "948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca",
+          "provider_env_revision": "3176606324465211593",
+          "provider_id": "",
+          "provider_resource_version": "0",
+          "sandbox": "arcf-net-hold",
+          "sandbox_id": "34811321-9b50-41a8-ad83-0078c2144cd1"
+        },
+        "kind": "detach",
+        "mutation_id": "5c6dde73-5e27-4c2b-85fc-46a3556e4847",
+        "persisted_time": "2026-12-17T19:32:08.138029Z",
+        "provider": "arcf-hold-net",
+        "receipt_id": "9562cf5c-5a92-4b32-b1ff-dad3d6caaa7b",
+        "workspace": "default"
+      },
+      "state": "revoked",
+      "wait_outcome": "complete"
+    }
+  ]
+}

@@ -1,0 +1,44 @@
+{
+  "active_version": 2,
+  "config_revision": 1383633096215821751,
+  "hash": "91acadc7d56c13cd097146726848ac63508d6424b87f6e3a3c3b77b748c443fe",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr",
+        "/etc",
+        "/lib",
+        "/var/log",
+        "/proc",
+        "/dev/urandom"
+      ],
+      "read_write": [
+        "/tmp",
+        "/dev/null"
+      ]
+    },
+    "network_policies": {
+      "synthetic": {
+        "binaries": [
+          {
+            "path": "/usr/bin/curl"
+          }
+        ],
+        "endpoints": [
+          {
+            "host": "host.docker.internal",
+            "port": 18081
+          }
+        ],
+        "name": "synthetic"
+      }
+    },
+    "version": 1
+  },
+  "policy_source": "sandbox",
+  "sandbox": "arcf-net-within",
+  "scope": "sandbox",
+  "status": "effective",
+  "version": 2
+}

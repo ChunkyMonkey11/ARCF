@@ -1,0 +1,16 @@
+=== example.com detached ===
+curl: (7) Failed to connect to example.com port 443 after 3 ms: Couldn't connect to server
+exit:7
+=== example.com status detached ===
+curl: (7) Failed to connect to example.com port 443 after 1 ms: Couldn't connect to server
+example.com http_code=000
+status_exit:7
+=== example.org detached ===
+curl: (7) Failed to connect to example.org port 443 after 1 ms: Couldn't connect to server
+exit:7
+=== token detached ===
+token_exit:1
+=== repeat example.com detached ===
+curl: (7) Failed to connect to example.com port 443 after 1 ms: Couldn't connect to server
+example.com http_code=000
+repeat_exit:7

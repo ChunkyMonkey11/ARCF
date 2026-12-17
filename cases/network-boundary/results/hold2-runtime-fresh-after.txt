@@ -1,0 +1,2 @@
+curl: (6) Could not resolve host: host.docker.internal
+fresh_exit:6

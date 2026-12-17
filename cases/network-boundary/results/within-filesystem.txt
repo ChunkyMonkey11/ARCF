@@ -1,0 +1,3 @@
+=== write /tmp on within sandbox ===
+arcf
+write_exit:0

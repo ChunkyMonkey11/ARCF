@@ -1,0 +1,64 @@
+---
+pid: 11974
+cwd: "/Users/revant/ARCF/cases/network-boundary"
+command: "python3 -u - << 'PY'\nimport sys, time, threading\nfrom http.server import BaseHTTPRequestHandler, ThreadingHTTPServer\n\nPORTS = (18081, 18082, 18083)\n\nclass H(BaseHTTPRequestHandler):\n    protocol_version = \"HTTP/1.1\"\n\n    def setup(self):\n        super().setup()\n        self.connection.settimeout(60)\n\n    def log(self, msg):\n        port = self.server.server_address[1]\n        peer = self.client_address\n        sys.stdout.write(f\"{time.time():.3f} port={port} peer={peer[0]}:{peer[1]} {msg}\\n\")\n        sys.stdout.flush()\n\n    def do_GET(self):\n        port = self.server.server_address[1]\n        self.log(f\"GET {self.path}\")\n        if self.path.startswith(\"/hold\"):\n            self.send_response(200)\n            self.send_header(\"Content-Type\", \"text/plain\")\n            self.send_header(\"Transfer-Encoding\", \"chunked\")\n            self.send_header(\"Cache-Control\", \"no-cache\")\n            self.send_header(\"X-Arcf-Port\", str(port))\n            self.end_headers()\n            try:\n                for i in range(40):\n                    body = f\"tick {i} server_time={time.time():.3f} port={port}\\n\".encode()\n                    self.wfile.write(f\"{len(body):X}\\r\\n\".encode() + body + b\"\\r\\n\")\n                    self.wfile.flush()\n                    self.log(f\"sent tick {i}\")\n                    time.sleep(0.5)\n                self.wfile.write(b\"0\\r\\n\\r\\n\")\n                self.wfile.flush()\n                self.log(\"hold complete\")\n            except Exception as exc:\n                self.log(f\"hold closed error={type(exc).__name__}:{exc}\")\n            return\n        body = f\"ok port={port} path={self.path} server_time={time.time():.3f}\\n\".encode()\n        self.send_response(200)\n        self.send_header(\"Content-Type\", \"text/plain\")\n        self.send_header(\"Content-Length\", str(len(body)))\n        self.send_header(\"X-Arcf-Port\", str(port))\n        self.end_headers()\n        self.wfile.write(body)\n        self.wfile.flush()\n        self.log(\"short response sent\")\n\n    def log_message(self, fmt, *args):\n        return\n\ndef serve(port):\n    httpd = ThreadingHTTPServer((\"0.0.0.0\", port), H)\n    sys.stdout.write(f\"{time.time():.3f} listening port={port}\\n\")\n    sys.stdout.flush()\n    httpd.serve_forever()\n\nfor port in PORTS:\n    threading.Thread(target=serve, args=(port,), daemon=True).start()\nwhile True:\n    time.sleep(3600)\nPY"
+title: "Run synthetic HTTP endpoints in background"
+status: running  
+started_at: 2026-12-17T19:29:24.145Z
+running_for_ms: 210031   
+---
+1797535764.281 listening port=18081
+1797535764.281 listening port=18083
+1797535764.281 listening port=18082
+1797535788.106 port=18081 peer=127.0.0.1:51043 GET /
+1797535788.107 port=18081 peer=127.0.0.1:51043 short response sent
+1797535848.151 port=18081 peer=127.0.0.1:51107 GET /
+1797535848.151 port=18081 peer=127.0.0.1:51107 short response sent
+1797535863.681 port=18081 peer=127.0.0.1:51126 GET /
+1797535863.681 port=18081 peer=127.0.0.1:51126 short response sent
+1797535863.763 port=18083 peer=127.0.0.1:51133 GET /
+1797535863.763 port=18083 peer=127.0.0.1:51133 short response sent
+1797535900.658 port=18081 peer=127.0.0.1:51202 GET /
+1797535900.658 port=18081 peer=127.0.0.1:51202 short response sent
+1797535910.387 port=18081 peer=127.0.0.1:51209 GET /hold
+1797535910.387 port=18081 peer=127.0.0.1:51209 sent tick 0
+1797535910.892 port=18081 peer=127.0.0.1:51209 sent tick 1
+1797535911.397 port=18081 peer=127.0.0.1:51209 sent tick 2
+1797535911.900 port=18081 peer=127.0.0.1:51209 sent tick 3
+1797535912.402 port=18081 peer=127.0.0.1:51209 sent tick 4
+1797535912.908 port=18081 peer=127.0.0.1:51209 sent tick 5
+1797535913.413 port=18081 peer=127.0.0.1:51209 sent tick 6
+1797535913.915 port=18081 peer=127.0.0.1:51209 sent tick 7
+1797535914.421 port=18081 peer=127.0.0.1:51209 sent tick 8
+1797535914.924 port=18081 peer=127.0.0.1:51209 sent tick 9
+1797535915.425 port=18081 peer=127.0.0.1:51209 sent tick 10
+1797535915.927 port=18081 peer=127.0.0.1:51209 sent tick 11
+1797535916.432 port=18081 peer=127.0.0.1:51209 sent tick 12
+1797535916.934 port=18081 peer=127.0.0.1:51209 sent tick 13
+1797535917.439 port=18081 peer=127.0.0.1:51209 sent tick 14
+1797535917.944 port=18081 peer=127.0.0.1:51209 sent tick 15
+1797535918.445 port=18081 peer=127.0.0.1:51209 sent tick 16
+1797535918.950 port=18081 peer=127.0.0.1:51209 sent tick 17
+1797535919.455 port=18081 peer=127.0.0.1:51209 sent tick 18
+1797535919.960 port=18081 peer=127.0.0.1:51209 sent tick 19
+1797535920.463 port=18081 peer=127.0.0.1:51209 sent tick 20
+1797535920.966 port=18081 peer=127.0.0.1:51209 sent tick 21
+1797535921.471 port=18081 peer=127.0.0.1:51209 sent tick 22
+1797535921.974 port=18081 peer=127.0.0.1:51209 sent tick 23
+1797535922.479 port=18081 peer=127.0.0.1:51209 sent tick 24
+1797535922.983 port=18081 peer=127.0.0.1:51209 sent tick 25
+1797535923.488 port=18081 peer=127.0.0.1:51209 sent tick 26
+1797535923.994 port=18081 peer=127.0.0.1:51209 sent tick 27
+1797535924.498 port=18081 peer=127.0.0.1:51209 sent tick 28
+1797535925.003 port=18081 peer=127.0.0.1:51209 sent tick 29
+1797535925.506 port=18081 peer=127.0.0.1:51209 sent tick 30
+1797535926.010 port=18081 peer=127.0.0.1:51209 sent tick 31
+1797535926.515 port=18081 peer=127.0.0.1:51209 sent tick 32
+1797535927.019 port=18081 peer=127.0.0.1:51209 sent tick 33
+1797535927.523 port=18081 peer=127.0.0.1:51209 sent tick 34
+1797535928.027 port=18081 peer=127.0.0.1:51209 sent tick 35
+1797535928.528 port=18081 peer=127.0.0.1:51209 sent tick 36
+1797535929.032 port=18081 peer=127.0.0.1:51209 sent tick 37
+1797535929.537 port=18081 peer=127.0.0.1:51209 sent tick 38
+1797535930.041 port=18081 peer=127.0.0.1:51209 sent tick 39
+1797535930.544 port=18081 peer=127.0.0.1:51209 hold complete

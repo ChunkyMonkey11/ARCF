@@ -1,0 +1,18 @@
+=== delete control sandboxes ===
+✓ Sandbox arcf-net-within deletion accepted; cleanup is pending
+✓ Sandbox arcf-net-exceeds deletion accepted; cleanup is pending
+delete_exit:0
+=== profile import ===
+Imported 1 provider profile.
+import_exit:0
+=== provider create ===
+✓ Created provider arcf-hold-net
+create_provider_exit:0
+Provider:
+
+  Id: 5a9903da-8a4c-48ad-a7e0-02a1328e5d32
+  Name: arcf-hold-net
+  Type: arcf-hold-net
+  Resource version: 1
+  Credential keys: ARCF_HOLD_TOKEN
+  Config keys: <none>

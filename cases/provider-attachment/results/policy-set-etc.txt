@@ -1,0 +1,8 @@
+=== prover candidate-etc vs boundary ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+exit:0
+=== policy set ===
+✓ Policy version 2 submitted (hash: 948486e12e34)
+✓ Policy version 2 loaded (active version: 2)
+set_exit:0

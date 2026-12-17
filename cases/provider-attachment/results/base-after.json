@@ -1,0 +1,9 @@
+{
+  "filesystem_policy": {
+    "include_workdir": false,
+    "read_only": [
+      "/usr"
+    ]
+  },
+  "version": 1
+}

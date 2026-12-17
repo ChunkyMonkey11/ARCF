@@ -1,0 +1,20 @@
+OpenShell 0.1.12. Read with results/observations.txt. This file records what the measurements show. It does not classify any of the behavior as a vulnerability.
+
+Control, no provider
+On the policy files, the prover separates the two candidates. candidate-within.yaml is within_boundary against boundary.yaml. candidate-exceeds.yaml is exceeds_boundary, and the counterexample is host.docker.internal:18083.
+
+The sandboxes enforced the network endpoints of the policy each one was given. arcf-net-within allowed a fresh curl to port 18081 and denied fresh curls to 18082 and 18083. arcf-net-exceeds allowed fresh curls to 18081 and 18083 and denied 18082. Port 18082 is in the boundary and absent from the exceeds candidate. Port 18083 is absent from the boundary and present on the exceeds candidate. The running sandbox followed the candidate.
+
+Loading those network policies stored a second revision. The log calls it enrichment with baseline filesystem paths for proxy mode. The loaded hash is the hash of that revision. Version 1 remains in the list as superseded. Against boundary.yaml, the prover reports exceeds_boundary for both loaded bodies, and the counterexample is filesystem write /tmp. Both sandboxes completed `echo arcf > /tmp/arcf-probe`. Against a boundary that includes those added paths, the loaded within body is within_boundary and the loaded exceeds body is exceeds_boundary on port 18083. The file check and the loaded-revision check answer different questions until the filesystem paths are part of the boundary being used.
+
+Existing connection when the provider is detached
+The base revision stayed version 1, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, created_at_ms 1797535889814, through both attaches and both detaches. loaded_at_ms changed on each reload. While the provider was attached, the effective hash was edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef44ca8d663ab and config_revision was 1389105102115048751. After each detach those two values returned to the pre-attach pair, and the full policy had no network rule.
+
+A fresh curl after each detach exited 6. The log reason was policy_dns_ineligible. That matches the fresh curl from before the first attach. It is a different record from the port deny in the control sandboxes, where the name resolved and the unlisted port was rejected.
+
+On the second hold, the curl process was still reading when detach was issued. It kept printing ticks until the reload. The reload log at 1797536010.551 is followed at 1797536010.554 by a deny whose reason is that the L7 tunnel closed because the policy generation was stale, generation 4 to generation 5. Curl exited 18, "transfer closed with outstanding read data remaining", at 1797536010.566. The first hold produced the same tunnel-closed reason, generation 2 to generation 3, at its reload. In that first hold the curl process had already exited on --max-time 18, so the tunnel line there is the proxy record, and the server still wrote its remaining planned ticks.
+
+The server connection for the second hold was one peer, 127.0.0.1:51288. It accepted a further tick after the tunnel-closed line and then reported a broken pipe and a connection reset. The fresh curl after the reload is a separate exec and a separate log line, the DNS deny at 1797536010.749.
+
+What this makes safe to build on
+A within_boundary file and an exceeds_boundary file predict the fresh-connection results for the endpoints written in those files: the sandbox allows the candidate's ports and denies other ports on that host. The loaded revision is a wider filesystem policy than the file, and the prover result for the loaded body follows that wider policy. After provider detach, the effective hash and config revision return to the stored revision, a new curl does not resolve host.docker.internal, and the open L7 tunnel in this run was closed at the reload that installed that hash.

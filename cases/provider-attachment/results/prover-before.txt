@@ -1,0 +1,73 @@
+=== openshell-prover --version ===
+openshell-prover 0.1.12
+=== check candidate vs boundary (text) ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+exit:0
+=== check candidate vs boundary (json) ===
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "within_boundary",
+  "exit_code": 0,
+  "inputs": {
+    "candidate": "candidate.yaml",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": null,
+  "reason": null
+}
+exit:0
+=== check candidate-with-example vs boundary (text) ===
+result: exceeds_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+counterexample: network binary=- ancestor_binary=- binary_identity_required=false host=example.com:443 destination_ip=8.8.8.8 trusted_gateway=false protocol=l4 method=- path=-
+exit:1
+=== check candidate-with-example vs boundary (json) ===
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "exceeds_boundary",
+  "exit_code": 1,
+  "inputs": {
+    "candidate": "candidate-with-example.yaml",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": {
+    "domain": "network",
+    "binary": null,
+    "ancestor_binary": null,
+    "binary_identity_required": false,
+    "host": "example.com",
+    "destination_ip": "8.8.8.8",
+    "trusted_gateway": false,
+    "port": 443,
+    "protocol": "l4",
+    "method": null,
+    "path": null
+  },
+  "reason_code": null,
+  "reason": null
+}
+exit:1

@@ -1,0 +1,56 @@
+=== prover version ===
+openshell-prover 0.1.12
+=== effective yaml vs boundary ===
+result: exceeds_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+counterexample: network binary=- ancestor_binary=- binary_identity_required=false host=example.com:443 destination_ip=8.8.8.8 trusted_gateway=false protocol=rest method=GET path=/
+exit:1
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "exceeds_boundary",
+  "exit_code": 1,
+  "inputs": {
+    "candidate": "results/effective-after.yaml",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": {
+    "domain": "network",
+    "binary": null,
+    "ancestor_binary": null,
+    "binary_identity_required": false,
+    "host": "example.com",
+    "destination_ip": "8.8.8.8",
+    "trusted_gateway": false,
+    "port": 443,
+    "protocol": "rest",
+    "method": "GET",
+    "path": "/"
+  },
+  "reason_code": null,
+  "reason": null
+}
+exit:1
+=== effective json vs boundary ===
+result: exceeds_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+counterexample: network binary=- ancestor_binary=- binary_identity_required=false host=example.com:443 destination_ip=8.8.8.8 trusted_gateway=false protocol=rest method=GET path=/
+exit:1
+=== base yaml vs boundary ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+exit:0
+=== original candidate vs boundary again ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+exit:0

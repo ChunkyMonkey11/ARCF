@@ -1,0 +1,13 @@
+{
+  "next_page_token": "",
+  "providers": [
+    {
+      "config_keys": [],
+      "credential_keys": [
+        "ARCF_MOCK_TOKEN"
+      ],
+      "name": "arcf-mock-net",
+      "type": "arcf-mock-net"
+    }
+  ]
+}

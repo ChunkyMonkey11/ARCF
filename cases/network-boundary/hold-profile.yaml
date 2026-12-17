@@ -1,0 +1,19 @@
+id: arcf-hold-net
+display_name: ARCF hold network
+description: Synthetic provider that allows curl to the local hold endpoint
+category: other
+credentials:
+  - name: api_token
+    description: Synthetic token, not a real credential
+    env_vars: [ARCF_HOLD_TOKEN]
+    required: true
+    auth_style: bearer
+    header_name: authorization
+endpoints:
+  - host: host.docker.internal
+    port: 18081
+    protocol: rest
+    access: read-only
+    enforcement: enforce
+binaries:
+  - /usr/bin/curl

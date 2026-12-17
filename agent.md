@@ -6,7 +6,7 @@ The person who owns this project decides what happens next. An agent does the ne
 
 - Do one step. Stop when that step's result is saved and explained.
 - Say what a new file is for before adding it, in one sentence. If that sentence is hard to write, do not add the file.
-- Keep this workspace navigable. A case lives in its own folder. The policy files and the results they produced stay together. Do not invent a framework or a generator. The owner agreed to one restructure of this case. It is the next step below. Do not invent a further layout.
+- Keep this workspace navigable. A case lives in its own folder. The policy files and the results they produced stay together. Do not invent a framework or a generator. The filesystem case was restructured once. Do not invent a further layout.
 - Prefer a small change to a file the owner already knows over a new file.
 - Show the actual command output. A summary comes after the result, not instead of it.
 - Record the OpenShell version next to any new result. A result from a different version is a different result.
@@ -64,9 +64,51 @@ cases/filesystem-boundary/
 
 `read/` holds the two path candidates that share the read boundary, including the sandbox runs. `nested-write/` holds the other path comparison. `error/` and `rule-limit/` are not path comparisons. Both still use `read/boundary.yaml`.
 
-Sandbox logs were moved and left as they were. `run.sh` uses these paths, and the prover checks were re-run so the JSON input paths match. `prover-version.txt` says `openshell-prover 0.1.12` and sits at the case root. One case stays one case.
+```
+cases/provider-attachment/
+  boundary.yaml                   # read /usr and /etc, no network destination
+  candidate.yaml                  # read /usr
+  candidate-etc.yaml              # read /usr and /etc
+  candidate-with-example.yaml     # read /usr, plus example.com:443 for curl
+  mock-profile.yaml               # synthetic provider: curl to example.com:443
+  results/
+    observations.txt
+    prover-before.txt  prover-after.txt
+    policy-before-full.json  policy-after-full.json  policy-after-list.json
+    dns-policy-before-full.json  dns-policy-after-full.json  dns-policy-after-list.json
+    dns-runtime-before.txt  dns-runtime-after.txt  dns-logs-allow.txt
+    environment.txt
+    detach-observations.txt
+    detach-conclusions.txt
+```
 
-The open choices are a network rule the prover can decide (`within_boundary` and `exceeds_boundary`), and a provider that adds permissions after the file is checked. Wait for the owner to choose one.
+`results/observations.txt` is the attachment write-up. `results/detach-observations.txt` is the later detachment run, and `results/detach-conclusions.txt` is the judgment from that run. The other files named above are the prover output, the revision and hash comparisons, and the hostname allow and deny. The folder also holds the raw sandbox logs and policy dumps from both runs.
+
+```
+cases/network-boundary/
+  boundary.yaml                   # curl to host.docker.internal:18081 and :18082
+  candidate-within.yaml           # port 18081 only
+  candidate-exceeds.yaml          # ports 18081 and 18083
+  hold-base.yaml                  # read /usr and /etc, no network destination
+  hold-profile.yaml               # provider: curl to host.docker.internal:18081
+  results/
+    observations.txt
+    conclusions.txt
+```
+
+`network-boundary/results/observations.txt` is the control and the open-connection detach. `conclusions.txt` is the judgment. The folder also holds the prover output, policy dumps, curl output, and logs.
+
+Sandbox logs in the filesystem case were moved and left as they were. `run.sh` uses these paths, and the prover checks were re-run so the JSON input paths match. `prover-version.txt` says `openshell-prover 0.1.12` and sits at the filesystem case root. `provider-attachment/results/environment.txt` says OpenShell 0.1.12 for the provider run. `network-boundary/results/environment.txt` says OpenShell 0.1.12 for the network run.
+
+The provider step is recorded. Attaching the provider left the stored revision and its hash in place, changed the effective hash, and the prover then reported `exceeds_boundary` for the effective policy. The original file still reported `within_boundary`. On the sandbox that could read `/etc`, `example.com` was denied before attach and returned HTTP 200 after attach. `example.org` stayed denied.
+
+Detachment is recorded on a new sandbox, `arcf-detach-dns`, with the same DNS-capable policy. The stored revision stayed version 1 and kept hash `948486e1...`. After detach, the effective hash returned to that value, the provider rule was gone, the prover reported `within_boundary`, and new requests to `example.com` were denied. The write-up is `results/detach-observations.txt`. The judgment is `results/detach-conclusions.txt`: the restored hash agreed with the restored body in this run, and the requests made after the reload are the evidence that `example.com` was denied again.
+
+The network-boundary control is recorded in `cases/network-boundary/`. No provider was attached. The file `candidate-within.yaml` is `within_boundary` and the sandbox allowed port 18081 only. The file `candidate-exceeds.yaml` is `exceeds_boundary` and the sandbox also allowed port 18083. Loading either network policy stored a second revision that adds baseline filesystem paths. The write-up is `results/observations.txt`. The separate judgment is `results/conclusions.txt`.
+
+The same folder records provider detach while a curl to the synthetic hold endpoint was still reading. The stored revision stayed version 1. After the reload back to hash `948486e1...`, the sandbox log says the L7 tunnel closed because the policy generation was stale, and a new curl could not resolve the host.
+
+Wait for the owner to choose the next step.
 
 ## What not to produce
 

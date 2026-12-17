@@ -1,0 +1,22 @@
+=== env ===
+exit:1
+=== curl-example-com ===
+curl: (6) Could not resolve host: example.com
+exit:6
+=== curl-example-org ===
+curl: (6) Could not resolve host: example.org
+exit:6
+=== ls-usr ===
+bin
+games
+include
+lib
+libexec
+local
+sbin
+share
+src
+exit:0
+=== write-tmp ===
+sh: 1: cannot create /tmp/arcf-probe: Permission denied
+exit:2

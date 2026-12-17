@@ -1,0 +1,14 @@
+=== profile import ===
+Imported 1 provider profile.
+import_exit:0
+=== provider create ===
+✓ Created provider arcf-mock-net
+create_provider_exit:0
+=== provider get ===
+error: unexpected argument '-o' found
+
+  tip: to pass '-o' as a value, use '-- -o'
+
+Usage: openshell provider get [OPTIONS] <NAME>
+
+For more information, try '--help'.

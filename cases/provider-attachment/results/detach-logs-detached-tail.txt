@@ -1,0 +1,33 @@
+[1797535083.505] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=b2a83455-e00f-4ced-927e-e6428e80b26a, target=unix:/run/openshell/ssh.sock)
+[1797535083.505] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535083.512] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(109)
+[1797535083.519] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]
+[1797535083.519] [sandbox] [OCSF ] [ocsf] CONFIG:OBSERVATION [INFO] Policy DNS staged unapproved name example.com synthetic=198.18.0.2 for TCP policy review
+[1797535083.520] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=198.18.0.2:443 reason=network connections not allowed by policy
+[1797535083.520] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(109) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797535083.521] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(109) [exit:7]
+[1797535083.522] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=b2a83455-e00f-4ced-927e-e6428e80b26a, target=unix:/run/openshell/ssh.sock)
+[1797535083.549] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=a1181e74-5512-42b4-9e7d-755e3ee2f414, target=unix:/run/openshell/ssh.sock)
+[1797535083.549] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535083.555] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(114)
+[1797535083.561] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.org [reason:policy_dns_ineligible]
+[1797535083.561] [sandbox] [OCSF ] [ocsf] CONFIG:OBSERVATION [INFO] Policy DNS staged unapproved name example.org synthetic=198.18.0.3 for TCP policy review
+[1797535083.562] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=198.18.0.3:443 reason=network connections not allowed by policy
+[1797535083.562] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(114) -> example.org:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797535083.563] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(114) [exit:7]
+[1797535083.563] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=a1181e74-5512-42b4-9e7d-755e3ee2f414, target=unix:/run/openshell/ssh.sock)
+[1797535083.590] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=a78012e8-3823-4bfc-ade9-98c9b3d5e421, target=unix:/run/openshell/ssh.sock)
+[1797535083.590] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535083.596] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(119)
+[1797535083.597] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(119) [exit:1]
+[1797535083.597] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=a78012e8-3823-4bfc-ade9-98c9b3d5e421, target=unix:/run/openshell/ssh.sock)
+[1797535083.625] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=3bea59fb-6a47-41d2-a584-1b812a357751, target=unix:/run/openshell/ssh.sock)
+[1797535083.626] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535083.633] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(120)
+[1797535083.638] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]
+[1797535083.638] [sandbox] [OCSF ] [ocsf] CONFIG:OBSERVATION [INFO] Policy DNS staged unapproved name example.com synthetic=198.18.0.2 for TCP policy review
+[1797535083.639] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=198.18.0.2:443 reason=network connections not allowed by policy
+[1797535083.639] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(120) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797535083.640] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(120) [exit:7]
+[1797535083.641] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=3bea59fb-6a47-41d2-a584-1b812a357751, target=unix:/run/openshell/ssh.sock)
+[1797535092.730] [sandbox] [INFO ] [openshell_supervisor] Flushed denial analysis to gateway proposals=2 sandbox_name=arcf-detach-dns summaries=2

@@ -1,0 +1,73 @@
+=== within ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+text_exit:0
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "within_boundary",
+  "exit_code": 0,
+  "inputs": {
+    "candidate": "candidate-within.yaml",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": null,
+  "reason_code": null,
+  "reason": null
+}
+json_exit:0
+=== exceeds ===
+result: exceeds_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+counterexample: network binary=- ancestor_binary=- binary_identity_required=false host=host.docker.internal:18083 destination_ip=8.8.8.8 trusted_gateway=false protocol=l4 method=- path=-
+text_exit:1
+{
+  "schema_version": 1,
+  "prover_version": "0.1.12",
+  "check": "boundary",
+  "coverage": {
+    "domains": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ]
+  },
+  "result": "exceeds_boundary",
+  "exit_code": 1,
+  "inputs": {
+    "candidate": "candidate-exceeds.yaml",
+    "boundary": "boundary.yaml"
+  },
+  "counterexample": {
+    "domain": "network",
+    "binary": null,
+    "ancestor_binary": null,
+    "binary_identity_required": false,
+    "host": "host.docker.internal",
+    "destination_ip": "8.8.8.8",
+    "trusted_gateway": false,
+    "port": 18083,
+    "protocol": "l4",
+    "method": null,
+    "path": null
+  },
+  "reason_code": null,
+  "reason": null
+}
+json_exit:1
+=== hold-base ===
+result: within_boundary
+coverage: domains=filesystem,network_l4,network_rest,process,landlock
+text_exit:0

@@ -1,0 +1,9 @@
+curl -sS --max-time 15 --max-redirs 0 -o /dev/null -w 'example.com http_code=%{http_code}\n' https://example.com/
+curl: (23) Failure writing output to destination
+example.com http_code=200
+example_exit:23
+
+curl -sS --max-time 10 --max-redirs 0 -o /dev/null -w 'example.org http_code=%{http_code}\n' https://example.org/
+curl: (7) Failed to connect to example.org port 443 after 1 ms: Couldn't connect to server
+example.org http_code=000
+org_exit:7

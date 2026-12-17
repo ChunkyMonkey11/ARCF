@@ -1,0 +1,12 @@
+=== fresh after attach ===
+1797535900
+HTTP/1.1 200 OK
+Server: BaseHTTP/0.6 Python/3.9.6
+Date: Thu, 17 Dec 2026 19:31:40 GMT
+Content-Type: text/plain
+Content-Length: 48
+X-Arcf-Port: 18081
+x-openshell-request-id: 62afd0b3-c893-4da1-9ba8-926bb07f516d
+
+ok port=18081 path=/ server_time=1797535900.658
+exit:0

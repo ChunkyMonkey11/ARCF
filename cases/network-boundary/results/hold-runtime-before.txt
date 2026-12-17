@@ -1,0 +1,4 @@
+=== fresh before attach ===
+1797535899
+curl: (6) Could not resolve host: host.docker.internal
+exit:6

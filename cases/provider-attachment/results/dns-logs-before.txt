@@ -1,0 +1,44 @@
+[1797534573.515] [sandbox] [INFO ] [openshell_supervisor] Starting sandbox supervision command=["sleep", "3600"]
+[1797534573.515] [sandbox] [INFO ] [openshell_sandbox_backend::runtime_initiated] Runtime-initiated Sandbox Protocol listener ready
+[1797534573.699] [sandbox] [INFO ] [openshell_supervisor] Fetching sandbox policy via gRPC endpoint=https://host.docker.internal:17670 sandbox=arcf-provider-dns sandbox_id=284d7cbc-dd69-4ca5-906e-adb4647cb639
+[1797534573.710] [sandbox] [INFO ] [openshell_supervisor_network::opa] Configured OPA runtime binary identity mode require_binary_identity=true source=proto
+[1797534573.710] [sandbox] [OCSF ] [ocsf] CONFIG:CONFIGURED [INFO] OPA runtime binary identity mode configured [source:proto require_binary_identity:true] [source:proto]
+[1797534573.714] [sandbox] [OCSF ] [ocsf] CONFIG:DISABLED [INFO] OTLP agent trace relay inactive: not enabled by the gateway
+[1797534573.716] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary attached backend=openshell-sandbox
+[1797534573.716] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary enforcement confirmed backend=openshell-sandbox
+[1797534573.718] [sandbox] [OCSF ] [ocsf] CONFIG:ENABLED [INFO] TLS termination enabled: ephemeral CA generated
+[1797534573.720] [sandbox] [OCSF ] [ocsf] CONFIG:NAT64_PREFIXES [INFO] NAT64 prefixes for SSRF classification: 0 configured, 0 discovered
+[1797534573.720] [sandbox] [OCSF ] [ocsf] CONFIG:DISABLED [INFO] Policy DNS IPv6 egress disabled (requested auto, route state ipv4_only)
+[1797534573.720] [sandbox] [OCSF ] [ocsf] CONFIG:READY [INFO] Policy DNS connected to isolation boundary (IPv6 egress disabled)
+[1797534573.720] [sandbox] [OCSF ] [ocsf] NET:LISTEN [INFO] 127.0.0.1:3128
+[1797534573.720] [sandbox] [WARN ] [openshell_supervisor_network::proxy] host.openshell.internal maps to a non-link-local IP; trusted-gateway SSRF exemption disabled ip=192.168.65.254
+[1797534573.726] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary agent started backend=openshell-sandbox
+[1797534573.727] [sandbox] [OCSF ] [ocsf] SSH:LISTEN [INFO]
+[1797534573.727] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/sleep(65)
+[1797534573.727] [sandbox] [INFO ] [openshell_supervisor] Control-mode access plane started backend=openshell-sandbox
+[1797534573.732] [sandbox] [OCSF ] [ocsf] CONFIG:LOADED [INFO] Acknowledged initial policy revision as loaded [version:1] [hash:948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca]
+[1797534573.734] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] host.docker.internal:17670
+[1797534573.814] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=52ee5289-eca0-431a-819c-ef54b81b00b7, target=unix:/run/openshell/ssh.sock)
+[1797534573.815] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534573.820] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(72)
+[1797534573.821] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(72) [exit:0]
+[1797534573.822] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=52ee5289-eca0-431a-819c-ef54b81b00b7, target=unix:/run/openshell/ssh.sock)
+[1797534578.453] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=34834aeb-eef9-4732-8964-2eda9452f525, target=unix:/run/openshell/ssh.sock)
+[1797534578.453] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534578.464] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(73)
+[1797534578.478] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.com [reason:policy_dns_ineligible]
+[1797534578.478] [sandbox] [OCSF ] [ocsf] CONFIG:OBSERVATION [INFO] Policy DNS staged unapproved name example.com synthetic=198.18.0.2 for TCP policy review
+[1797534578.480] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=198.18.0.2:443 reason=network connections not allowed by policy
+[1797534578.480] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(73) -> example.com:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534578.481] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(73) [exit:7]
+[1797534578.482] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=34834aeb-eef9-4732-8964-2eda9452f525, target=unix:/run/openshell/ssh.sock)
+[1797534578.511] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=61eb9483-2a59-4547-aa53-035c4f942486, target=unix:/run/openshell/ssh.sock)
+[1797534578.511] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797534578.518] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(79)
+[1797534578.525] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED example.org [reason:policy_dns_ineligible]
+[1797534578.525] [sandbox] [OCSF ] [ocsf] CONFIG:OBSERVATION [INFO] Policy DNS staged unapproved name example.org synthetic=198.18.0.3 for TCP policy review
+[1797534578.526] [sandbox] [WARN ] [openshell_supervisor_network::proxy] Denied staged transparent connection destination=198.18.0.3:443 reason=network connections not allowed by policy
+[1797534578.526] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED /usr/bin/curl(79) -> example.org:443 [policy:- engine:opa] [reason:transparent_tcp_policy_denied]
+[1797534578.527] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(79) [exit:7]
+[1797534578.527] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=61eb9483-2a59-4547-aa53-035c4f942486, target=unix:/run/openshell/ssh.sock)
+[1797534583.726] [sandbox] [INFO ] [openshell_supervisor] Flushed denial analysis to gateway proposals=2 sandbox_name=arcf-provider-dns summaries=2

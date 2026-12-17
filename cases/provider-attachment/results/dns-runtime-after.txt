@@ -1,0 +1,28 @@
+=== example.com after ===
+HTTP/1.1 200 OK
+Date: Thu, 17 Dec 2026 19:10:01 GMT
+Content-Type: text/html; charset=utf-8
+Transfer-Encoding: chunked
+Connection: keep-alive
+Server: cloudflare
+last-modified: Sat, 12 Dec 2026 13:58:34 GMT
+allow: GET, HEAD
+Accept-Ranges: bytes
+Age: 1
+cf-cache-status: HIT
+CF-RAY: a6b839bd2a077407-LAX
+alt-svc: h3=":443"; ma=86400
+x-openshell-request-id: af14d850-c0ff-42a4-8d81-38df055906d7
+
+curl: (23) Failure writing output to destination
+exit:23
+=== example.org after ===
+curl: (7) Failed to connect to example.org port 443 after 2 ms: Couldn't connect to server
+exit:7
+=== body ===
+head: cannot open '/tmp/arcf-example-com.body' for reading: No such file or directory
+
+body_exit:0
+=== token ===
+openshell:resolve:env:v12550612535109509414_ARCF_MOCK_TOKEN
+token_exit:0

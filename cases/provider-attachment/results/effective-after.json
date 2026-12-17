@@ -1,0 +1,28 @@
+{
+  "filesystem_policy": {
+    "include_workdir": false,
+    "read_only": [
+      "/usr"
+    ]
+  },
+  "network_policies": {
+    "_provider_arcf_mock_net": {
+      "binaries": [
+        {
+          "path": "/usr/bin/curl"
+        }
+      ],
+      "endpoints": [
+        {
+          "access": "read-only",
+          "enforcement": "enforce",
+          "host": "example.com",
+          "port": 443,
+          "protocol": "rest"
+        }
+      ],
+      "name": "_provider_arcf_mock_net"
+    }
+  },
+  "version": 1
+}

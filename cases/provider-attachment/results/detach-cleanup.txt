@@ -1,0 +1,24 @@
+=== delete sandbox ===
+✓ Deleted sandbox arcf-detach-dns
+sandbox_delete_exit:0
+=== delete provider ===
+✓ Deleted provider arcf-mock-net
+provider_delete_exit:0
+=== delete profile ===
+✓ Deleted provider profile arcf-mock-net
+profile_delete_exit:0
+=== remaining ===
+No sandboxes found.
+No providers found.
+No profiles found.
+=== versions ===
+openshell 0.1.12
+openshell-prover 0.1.12
+Server Status
+
+  Gateway: openshell
+  Server: https://localhost:17670
+  Status: Connected
+  Authentication: Authenticated (mTLS transport)
+  Version: 0.1.12
+2026-12-17T19:19:31Z

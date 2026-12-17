@@ -1,0 +1,44 @@
+{
+  "mutation_id": "080894eb-b275-4cf7-81c4-a2d5a3b0ccf0",
+  "targets": [
+    {
+      "evaluated_time": "2026-12-17T19:17:22.843605Z",
+      "network_instance_id": "b1fb741b-1498-4243-878d-07f12b991e8c",
+      "observed": {
+        "attachment_epoch": "080894eb-b275-4cf7-81c4-a2d5a3b0ccf0",
+        "config_revision": "10412073979869915817",
+        "credentials_installed": true,
+        "launch_environment_installed": true,
+        "policy_active": true,
+        "policy_hash": "d80fb307608ce0fa7bcffc1005a0d5d3e56d3e84bd55c9d484942c058298a930",
+        "process_instance_id": "c0927b3b-ecc9-3659-8e50-7db1b9d57876",
+        "provider_env_revision": "10722186398763500385",
+        "reason": "unspecified",
+        "sequence": "9",
+        "session_id": "cf12c3bf-ce95-424f-88e1-787cca619ed0"
+      },
+      "observed_time": "2026-12-17T19:17:22.762320Z",
+      "reason": "unspecified",
+      "receipt": {
+        "desired": {
+          "attachment_epoch": "080894eb-b275-4cf7-81c4-a2d5a3b0ccf0",
+          "config_revision": "10412073979869915817",
+          "policy_hash": "d80fb307608ce0fa7bcffc1005a0d5d3e56d3e84bd55c9d484942c058298a930",
+          "provider_env_revision": "10722186398763500385",
+          "provider_id": "837c870b-f3a4-4c3a-bf24-4d7824ef0dd0",
+          "provider_resource_version": "1",
+          "sandbox": "arcf-detach-dns",
+          "sandbox_id": "431db849-c765-45e9-b097-bdf34f1675a3"
+        },
+        "kind": "attach",
+        "mutation_id": "080894eb-b275-4cf7-81c4-a2d5a3b0ccf0",
+        "persisted_time": "2026-12-17T19:17:18.700522Z",
+        "provider": "arcf-mock-net",
+        "receipt_id": "df473f19-c7d6-4ef2-85f1-1e65727ee103",
+        "workspace": "default"
+      },
+      "state": "ready",
+      "wait_outcome": "complete"
+    }
+  ]
+}

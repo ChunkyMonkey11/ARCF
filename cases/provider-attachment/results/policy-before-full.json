@@ -1,0 +1,19 @@
+{
+  "active_version": 1,
+  "config_revision": 17542910595762401997,
+  "hash": "f95713bdc9d67305a83da30b13e35ceb6c5354d52112c4b36737046ed20a4ce2",
+  "policy": {
+    "filesystem_policy": {
+      "include_workdir": false,
+      "read_only": [
+        "/usr"
+      ]
+    },
+    "version": 1
+  },
+  "policy_source": "sandbox",
+  "sandbox": "arcf-provider-net",
+  "scope": "sandbox",
+  "status": "effective",
+  "version": 1
+}

@@ -1,0 +1,38 @@
+{
+  "filesystem_policy": {
+    "include_workdir": false,
+    "read_only": [
+      "/usr",
+      "/etc",
+      "/lib",
+      "/var/log",
+      "/proc",
+      "/dev/urandom"
+    ],
+    "read_write": [
+      "/tmp",
+      "/dev/null"
+    ]
+  },
+  "network_policies": {
+    "synthetic": {
+      "binaries": [
+        {
+          "path": "/usr/bin/curl"
+        }
+      ],
+      "endpoints": [
+        {
+          "host": "host.docker.internal",
+          "port": 18081
+        },
+        {
+          "host": "host.docker.internal",
+          "port": 18083
+        }
+      ],
+      "name": "synthetic"
+    }
+  },
+  "version": 1
+}

@@ -1,0 +1,57 @@
+[1797535890.177] [sandbox] [INFO ] [openshell_supervisor] Starting sandbox supervision command=["sleep", "3600"]
+[1797535890.177] [sandbox] [INFO ] [openshell_sandbox_backend::runtime_initiated] Runtime-initiated Sandbox Protocol listener ready
+[1797535890.384] [sandbox] [INFO ] [openshell_supervisor] Fetching sandbox policy via gRPC endpoint=https://host.docker.internal:17670 sandbox=arcf-net-hold sandbox_id=34811321-9b50-41a8-ad83-0078c2144cd1
+[1797535890.392] [sandbox] [INFO ] [openshell_supervisor_network::opa] Configured OPA runtime binary identity mode require_binary_identity=true source=proto
+[1797535890.392] [sandbox] [OCSF ] [ocsf] CONFIG:CONFIGURED [INFO] OPA runtime binary identity mode configured [source:proto require_binary_identity:true] [source:proto]
+[1797535890.395] [sandbox] [OCSF ] [ocsf] CONFIG:DISABLED [INFO] OTLP agent trace relay inactive: not enabled by the gateway
+[1797535890.396] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary attached backend=openshell-sandbox
+[1797535890.397] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary enforcement confirmed backend=openshell-sandbox
+[1797535890.398] [sandbox] [OCSF ] [ocsf] CONFIG:ENABLED [INFO] TLS termination enabled: ephemeral CA generated
+[1797535890.400] [sandbox] [OCSF ] [ocsf] CONFIG:NAT64_PREFIXES [INFO] NAT64 prefixes for SSRF classification: 0 configured, 0 discovered
+[1797535890.400] [sandbox] [OCSF ] [ocsf] CONFIG:DISABLED [INFO] Policy DNS IPv6 egress disabled (requested auto, route state ipv4_only)
+[1797535890.400] [sandbox] [OCSF ] [ocsf] CONFIG:READY [INFO] Policy DNS connected to isolation boundary (IPv6 egress disabled)
+[1797535890.400] [sandbox] [OCSF ] [ocsf] NET:LISTEN [INFO] 127.0.0.1:3128
+[1797535890.400] [sandbox] [WARN ] [openshell_supervisor_network::proxy] host.openshell.internal maps to a non-link-local IP; trusted-gateway SSRF exemption disabled ip=192.168.65.254
+[1797535890.406] [sandbox] [INFO ] [openshell_supervisor] Isolation boundary agent started backend=openshell-sandbox
+[1797535890.406] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/sleep(65)
+[1797535890.407] [sandbox] [OCSF ] [ocsf] SSH:LISTEN [INFO]
+[1797535890.407] [sandbox] [INFO ] [openshell_supervisor] Control-mode access plane started backend=openshell-sandbox
+[1797535890.411] [sandbox] [OCSF ] [ocsf] CONFIG:LOADED [INFO] Acknowledged initial policy revision as loaded [version:1] [hash:948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca]
+[1797535890.412] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] host.docker.internal:17670
+[1797535899.612] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=544dc980-ee1b-4301-b5ae-45eaf2dc23e2, target=unix:/run/openshell/ssh.sock)
+[1797535899.612] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535899.623] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(72)
+[1797535899.632] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED host.docker.internal [reason:policy_dns_ineligible]
+[1797535899.633] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(72) [exit:6]
+[1797535899.633] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=544dc980-ee1b-4301-b5ae-45eaf2dc23e2, target=unix:/run/openshell/ssh.sock)
+[1797535900.412] [sandbox] [OCSF ] [ocsf] CONFIG:DETECTED [INFO] Settings poll: config change detected [old_revision:13860996235477044304 new_revision:1389105102115048751 policy_changed:true provider_env_changed:true]
+[1797535900.418] [sandbox] [INFO ] [openshell_supervisor_network::opa] Configured OPA runtime binary identity mode require_binary_identity=true source=proto
+[1797535900.418] [sandbox] [OCSF ] [ocsf] CONFIG:CONFIGURED [INFO] OPA runtime binary identity mode configured [source:proto require_binary_identity:true] [source:proto]
+[1797535900.421] [sandbox] [OCSF ] [ocsf] CONFIG:LOADED [INFO] Policy reloaded successfully [policy_hash:edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef44ca8d663ab] [hash:edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef44ca8d663ab]
+[1797535900.625] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=2f7e23ab-d26f-4944-bb1c-75005dc61e00, target=unix:/run/openshell/ssh.sock)
+[1797535900.626] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535900.639] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(76)
+[1797535900.650] [sandbox] [OCSF ] [ocsf] CONFIG:PUBLISHED [INFO] Policy DNS mapped host.docker.internal resolved=192.168.65.254 synthetic=198.18.0.2 ports=18081 mapping_id=c3e9baeb-f629-4e56-84ed-09ddb709d8cc
+[1797535900.655] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/curl(76) -> host.docker.internal:18081 [policy:_provider_arcf_hold_net engine:opa]
+[1797535900.655] [sandbox] [OCSF ] [ocsf] HTTP:GET [INFO] ALLOWED GET http://host.docker.internal:18081/ [policy:_provider_arcf_hold_net engine:l7] [http_event_kind:decision request_sequence:1]
+[1797535900.657] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(76) [exit:0]
+[1797535900.658] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=2f7e23ab-d26f-4944-bb1c-75005dc61e00, target=unix:/run/openshell/ssh.sock)
+[1797535910.361] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=3c4f353f-7892-4f12-8859-8b24d5915924, target=unix:/run/openshell/ssh.sock)
+[1797535910.362] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535910.374] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(82)
+[1797535910.381] [sandbox] [OCSF ] [ocsf] CONFIG:PUBLISHED [INFO] Policy DNS mapped host.docker.internal resolved=192.168.65.254 synthetic=198.18.0.2 ports=18081 mapping_id=0391e7fd-dfe2-43a3-b02b-98b970ba9ca8
+[1797535910.384] [sandbox] [OCSF ] [ocsf] NET:OPEN [INFO] ALLOWED /usr/bin/curl(82) -> host.docker.internal:18081 [policy:_provider_arcf_hold_net engine:opa]
+[1797535910.385] [sandbox] [OCSF ] [ocsf] HTTP:GET [INFO] ALLOWED GET http://host.docker.internal:18081/hold [policy:_provider_arcf_hold_net engine:l7] [http_event_kind:decision request_sequence:1]
+[1797535928.390] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(82) [exit:28]
+[1797535928.391] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=3c4f353f-7892-4f12-8859-8b24d5915924, target=unix:/run/openshell/ssh.sock)
+[1797535930.449] [sandbox] [OCSF ] [ocsf] CONFIG:DETECTED [INFO] Settings poll: config change detected [old_revision:1389105102115048751 new_revision:13860996235477044304 policy_changed:true provider_env_changed:true]
+[1797535930.456] [sandbox] [INFO ] [openshell_supervisor_network::opa] Configured OPA runtime binary identity mode require_binary_identity=true source=proto
+[1797535930.456] [sandbox] [OCSF ] [ocsf] CONFIG:CONFIGURED [INFO] OPA runtime binary identity mode configured [source:proto require_binary_identity:true] [source:proto]
+[1797535930.458] [sandbox] [OCSF ] [ocsf] CONFIG:LOADED [INFO] Policy reloaded successfully [policy_hash:948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca] [hash:948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca]
+[1797535930.461] [sandbox] [OCSF ] [ocsf] NET:OPEN [MED] DENIED host.docker.internal:18081 [policy:- engine:opa] [reason:L7 tunnel closed before inspection because policy changed: policy generation is stale [captured_generation:2 current_generation:3]]
+[1797535930.880] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay open (channel_id=0d44fe23-599b-44f3-acb5-01a69edc432b, target=unix:/run/openshell/ssh.sock)
+[1797535930.880] [sandbox] [OCSF ] [ocsf] SSH:OPEN [INFO] ALLOWED
+[1797535930.896] [sandbox] [OCSF ] [ocsf] PROC:LAUNCH [INFO] /usr/bin/bash(88)
+[1797535930.906] [sandbox] [OCSF ] [ocsf] NET:REFUSE [MED] DENIED host.docker.internal [reason:policy_dns_ineligible]
+[1797535930.908] [sandbox] [OCSF ] [ocsf] PROC:TERMINATE [INFO] /usr/bin/bash(88) [exit:6]
+[1797535930.908] [sandbox] [OCSF ] [ocsf] EVENT [INFO] ssh relay closed (channel_id=0d44fe23-599b-44f3-acb5-01a69edc432b, target=unix:/run/openshell/ssh.sock)

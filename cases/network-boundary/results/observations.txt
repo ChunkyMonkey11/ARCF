@@ -1,0 +1,100 @@
+OpenShell 0.1.12. Gateway docker driver, bridge mode. Prover openshell-prover 0.1.12.
+Recorded 2026-12-17. Two runs in this folder. The provider-attachment results are unchanged.
+
+The synthetic endpoint is a Python HTTP server on the host, bound to 0.0.0.0 ports 18081, 18082, and 18083. A short GET returns `ok port=...`. GET /hold sends a chunked body, one line every 0.5 seconds. server-trial1.log is the first server. server-trial2.log is the second server, used for the longer hold. The server was stopped after the files were saved. Sandboxes, the provider, and the profile were deleted. cleanup.txt records that. No sandboxes or providers remained.
+
+Part 1. Network boundary, no provider
+
+boundary.yaml allows read of /usr and /etc, and /usr/bin/curl to host.docker.internal ports 18081 and 18082.
+candidate-within.yaml allows the same filesystem read and only port 18081.
+candidate-exceeds.yaml allows the same filesystem read, port 18081, and port 18083.
+No provider was attached to either sandbox. Image arcf-curl:local. Command sleep 3600. --no-auto-providers.
+
+Prover on the files, against boundary.yaml
+candidate-within.yaml: within_boundary, exit 0. within.txt and within.json.
+candidate-exceeds.yaml: exceeds_boundary, exit 1. Counterexample host host.docker.internal:18083, protocol l4, destination_ip 8.8.8.8. exceeds.txt and exceeds.json.
+That address is the prover's witness. The sandbox resolved host.docker.internal to 192.168.65.254.
+
+Sandbox arcf-net-within, id 209d8a6a-31e3-4cc4-ae98-4456c3afcc14, policy candidate-within.yaml
+policy list stored two revisions.
+Version 1, hash 7e5a393c8cffe58d95ac74905c81db7ce6be0413d9603e54bb6e36b42e5c914c, status superseded. Its body is the submitted policy plus include_workdir false.
+Version 2, hash 91acadc7d56c13cd097146726848ac63508d6424b87f6e3a3c3b77b748c443fe, status loaded, config_revision 1383633096215821751. created_at_ms 1797535774168, loaded_at_ms 1797535774195.
+The loaded body keeps port 18081 and adds read_only /lib, /var/log, /proc, /dev/urandom and read_write /tmp, /dev/null. The policy document inside the body still says version 1. The revision envelope says version 2.
+The sandbox log says "Enriched policy with baseline filesystem paths for proxy mode" and "Acknowledged initial policy revision as loaded [version:2] [hash:91acadc7...]".
+policy get --full and --base reported the version 2 hash and the same body.
+
+Fresh curls, each a new sandbox exec:
+http://host.docker.internal:18081/ returned HTTP/1.1 200, Server BaseHTTP/0.6 Python/3.9.6, body `ok port=18081`, exit 0. Log: ALLOWED /usr/bin/curl(72) -> host.docker.internal:18081 policy:synthetic, then ALLOWED GET. Policy DNS mapped the name to 192.168.65.254, synthetic 198.18.0.2, ports=18081.
+http://host.docker.internal:18082/ exit 7. Log: DENIED, reason "endpoint host.docker.internal:18082 is not allowed by any policy".
+http://host.docker.internal:18083/ exit 7. Same reason for port 18083.
+`echo arcf > /tmp/arcf-probe` succeeded and cat printed arcf. within-filesystem.txt.
+
+Prover on the loaded body in within-effective.json against boundary.yaml: exceeds_boundary, exit 1, counterexample filesystem write /tmp. within-effective-prover.txt.
+The same loaded body against results/boundary-plus-baseline.yaml, which is boundary.yaml plus the filesystem paths version 2 added: within_boundary, exit 0. within-effective-vs-baseline.txt.
+
+Sandbox arcf-net-exceeds, id 5e758dde-6991-4b76-8308-6abdb4cf441f, policy candidate-exceeds.yaml
+Version 1, hash a7b102ecc34206883495f2744992067409061a2a7e1d6f71bde018c7050ad06b, superseded. Body is the submitted policy plus include_workdir false, ports 18081 and 18083.
+Version 2, hash 8045ef35da1cfb384d74504c8c6d7d35181167977d9cd9d146bc36b288d965cb, loaded, config_revision 9344744056334229302. Same baseline filesystem paths as the within sandbox. Log: enriched for proxy mode, loaded version 2 hash 8045ef35....
+Fresh curls:
+port 18081 HTTP 200, exit 0. ALLOWED policy:synthetic, curl pid 84 on the complete probe.
+port 18082 exit 7. DENIED, endpoint host.docker.internal:18082 is not allowed. Curl pid 90.
+port 18083 HTTP 200, exit 0. ALLOWED /usr/bin/curl(95) -> host.docker.internal:18083 policy:synthetic, then ALLOWED GET. Policy DNS ports=18081,18083.
+`echo arcf > /tmp/arcf-probe` succeeded.
+Prover on exceeds-effective.json against boundary.yaml: exceeds_boundary, exit 1, counterexample filesystem write /tmp. exceeds-effective-prover.txt.
+The same loaded body against boundary-plus-baseline.yaml: exceeds_boundary, exit 1, counterexample host host.docker.internal:18083, protocol l4, destination_ip 8.8.8.8. exceeds-effective-vs-baseline.txt.
+
+The response headers from these two sandboxes did not include x-openshell-request-id. The server log peers for these short requests were 127.0.0.1.
+
+Part 2. Existing connection and provider detach
+
+hold-base.yaml allows read of /usr and /etc and names no network destination. It is the same filesystem policy as candidate-etc.yaml in the provider case.
+hold-profile.yaml is a provider profile. It allows /usr/bin/curl to host.docker.internal:18081, protocol rest, access read-only, enforcement enforce.
+Provider arcf-hold-net, id 5a9903da-8a4c-48ad-a7e0-02a1328e5d32. Credential ARCF_HOLD_TOKEN=arcf-synthetic-token-not-real.
+Sandbox arcf-net-hold, id 34811321-9b50-41a8-ad83-0078c2144cd1.
+
+Before attach
+policy list: one revision, version 1, hash 948486e12e34bca3b01f27d7debe3213581f6f2258045150788d9c1c949cd2ca, created_at_ms 1797535889814, loaded_at_ms 1797535890409, config_revision 13860996235477044304. No network_policies.
+Log: initial policy loaded version 1, that hash.
+A fresh curl to http://host.docker.internal:18081/ exited 6, "Could not resolve host". Log: DENIED host.docker.internal reason policy_dns_ineligible. This is hold-runtime-before.txt. It is a different failure from the port deny in part 1.
+
+After attach, wait state ready
+Receipt and policy get --full: version 1, hash edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef44ca8d663ab, config_revision 1389105102115048751.
+policy get --base had no network_policies and reported that same effective hash.
+policy list stayed version 1, hash 948486e1..., created_at_ms unchanged. loaded_at_ms became 1797535900423.
+Log: Policy reloaded successfully policy_hash edf4a2aa... at 1797535900.421.
+A fresh curl, a new exec, received HTTP 200 from the Python server, header x-openshell-request-id 62afd0b3-c893-4da1-9ba8-926bb07f516d, exit 0. Log: ALLOWED /usr/bin/curl(76) policy:_provider_arcf_hold_net, then ALLOWED GET on engine l7.
+
+Trial 1, hold while detaching. server-trial1.log and hold-existing-curl.txt.
+curl -N --max-time 18 GET /hold started at 1797535910.298. Log: ALLOWED /usr/bin/curl(82) and ALLOWED GET /hold on engine l7 at 1797535910.385. One server connection, peer 127.0.0.1:51209.
+Curl printed ticks 0 through 35. Tick 35 has server_time 1797535928.027. Curl then exited 28, "Operation timed out after 18005 milliseconds with 1646 bytes received", end_epoch 1797535928.401.
+detach began at 1797535928.092 and the command returned at 1797535929.727. Wait state revoked. Observed policy_hash 948486e1..., config_revision 13860996235477044304, credentials_installed true, provider_id empty.
+The server kept sending on peer 127.0.0.1:51209 through tick 39 at 1797535930.041 and logged "hold complete" at 1797535930.544. It did not log a write error.
+Sandbox reload: 1797535930.458 policy_hash 948486e1....
+Next log line, 1797535930.461: DENIED host.docker.internal:18081, reason "L7 tunnel closed before inspection because policy changed: policy generation is stale [captured_generation:2 current_generation:3]".
+A fresh curl after that, a new exec, exited 6. Log 1797535930.906: DENIED host.docker.internal reason policy_dns_ineligible.
+policy list after this detach: version 1, hash 948486e1..., created_at_ms 1797535889814, loaded_at_ms 1797535930460.
+Curl had already exited on its own max-time before the reload line. This trial does not show that process receiving a tick after the reload.
+
+Trial 2, same sandbox and provider, server restarted with a 200-tick hold. server-trial2.log and hold2-existing-curl.txt.
+Reattach wait state ready. Effective hash edf4a2aa... again, config_revision 1389105102115048751 again. policy list version 1, hash 948486e1..., loaded_at_ms 1797535990519.
+Reload log at 1797535990.517, policy_hash edf4a2aa....
+curl -N --max-time 40 GET /hold started at 1797535998.020. Log: ALLOWED /usr/bin/curl(92) and ALLOWED GET /hold on engine l7 at 1797535998.110. One server connection, peer 127.0.0.1:51288, from tick 0 through the later reset.
+detach began at 1797536005.971. The command returned at 1797536010.667. Wait state revoked. Observed hash 948486e1..., config_revision 13860996235477044304, credentials_installed true.
+Curl printed ticks through tick 24, server_time 1797536010.210. It exited 18 at end_epoch 1797536010.566, "transfer closed with outstanding read data remaining".
+Sandbox reload at 1797536010.551, policy_hash 948486e1....
+Next line, 1797536010.554: DENIED host.docker.internal:18081, reason "L7 tunnel closed before inspection because policy changed: policy generation is stale [captured_generation:4 current_generation:5]".
+The server sent tick 25 at 1797536010.715 on the same peer, then at 1797536011.221 logged BrokenPipeError errno 32, then ConnectionResetError errno 54.
+A fresh curl, a new exec, began at 1797536010.705 and exited 6, "Could not resolve host". Log 1797536010.749: DENIED host.docker.internal reason policy_dns_ineligible.
+policy get --full after detach: version 1, hash 948486e1..., config_revision 13860996235477044304, no network_policies.
+policy list: version 1, hash 948486e1..., created_at_ms 1797535889814, loaded_at_ms 1797536010554.
+
+Ticks 16 through 24 were printed by the still-running curl after detach_begin 1797536005.971 and before the reload line 1797536010.551. Tick 24 at 1797536010.210 is the last line curl printed. The reload and the tunnel-closed line are later than that. Curl's exit line is 1797536010.566, twelve milliseconds after the tunnel-closed line.
+
+Limits
+Part 1 curls and the fresh curls in part 2 are separate sandbox exec processes. The hold curls are the existing connections.
+The server accepted connections from 127.0.0.1. The sandbox log is the record of the curl process inside the sandbox.
+Trial 1's curl ended on --max-time 18 as detach was starting. The server then finished the planned 40 ticks.
+The prover witness 8.8.8.8 was not the address the sandbox used.
+The provider credential is synthetic. The hold requests were plain HTTP to the local server.
+Denial-analysis proposals were not inspected.
+Log snapshots warn that the sandbox buffer keeps a limited number of lines. The lines cited above are in the saved log files.
