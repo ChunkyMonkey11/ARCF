@@ -4,9 +4,9 @@ This checkpoint closes the evidence-validity milestone. Live evidence collection
 
 The development branch is `dev/evidence-validity`. It was not merged into `main`.
 
-Implementation commit: `IMPLEMENTATION_SHA`
+Implementation commit: `a531651e60ae3e6ac88f82028a83877dcd34697d`
 
-The commit above contains the implementation, the tests, the documentation, and this checkpoint. A later commit on the same branch records this SHA in this file if the hash above has been replaced.
+That commit contains the implementation, the tests, the documentation, and the first copy of this checkpoint. This file records that SHA. The branch tip is the commit that adds this recorded SHA. `main` does not contain these commits.
 
 ## Implementation changes
 
@@ -236,4 +236,4 @@ Repository URL: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/evidence-validity`
 
-Push confirmation: `PUSH_CONFIRMATION`
+Push confirmation: pending the push of `dev/evidence-validity` to `origin`. `main` is not updated by that push.
