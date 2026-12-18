@@ -118,6 +118,9 @@ def _load(root: Path, case_files):
             receipts.extend(_receipts(relative, sandbox, stage, document))
             observations.append(_bare_observation(relative, sandbox, stage))
             continue
+        if path.suffix == ".txt" and _narrative_writeup(path.name):
+            observations.append(_bare_observation(relative, sandbox, stage))
+            continue
         if path.suffix == ".txt":
             events.extend(_log_events(relative, sandbox, text, seen_events))
             commands.extend(_detach_begins(relative, sandbox, stage, text))
@@ -531,20 +534,79 @@ def _ticks(sandbox, text):
     return [(sandbox, float(match.group(1))) for match in TICK.finditer(text)]
 
 
+def _narrative_writeup(name):
+    return (
+        name == "observations.txt"
+        or name.endswith("-observations.txt")
+        or name == "conclusions.txt"
+        or name.endswith("-conclusions.txt")
+    )
+
+
 def _runtime_probes(relative, sandbox, stage, text):
     if not isinstance(sandbox, str):
         return []
     probes = []
     denied = tuple(dict.fromkeys(CAT_DENIED.findall(text)))
+    absent = Missing("no timestamp on this probe")
     if "HTTP/1.1 200" in text:
-        probes.append(RuntimeProbe(sandbox, stage, relative, "http_200", (), Missing("no timestamp on this probe")))
-    if "Couldn't connect to server" in text or "Could not resolve host" in text or "Failed to connect" in text:
         probes.append(
-            RuntimeProbe(sandbox, stage, relative, "connect_denied", denied, Missing("no timestamp on this probe"))
+            RuntimeProbe(sandbox, stage, relative, "http_200", (), absent, observation="HTTP/1.1 200")
         )
-    elif denied:
+    dns = []
+    refused = []
+    generic = []
+    policy = []
+    for line in text.splitlines():
+        if "Could not resolve host" in line:
+            dns.append(line)
+        elif "Connection refused" in line:
+            refused.append(line)
+        elif "Couldn't connect to server" in line or "Failed to connect" in line:
+            if "not allowed by policy" in line or "denied by policy" in line:
+                policy.append(line)
+            else:
+                generic.append(line)
+        elif "not allowed by policy" in line or "denied by policy" in line:
+            policy.append(line)
+    if dns:
         probes.append(
-            RuntimeProbe(sandbox, stage, relative, "filesystem_denied", denied, Missing("no timestamp on this probe"))
+            RuntimeProbe(
+                sandbox, stage, relative, "dns_failure", denied, absent, observation="\n".join(dns)
+            )
+        )
+    if refused:
+        probes.append(
+            RuntimeProbe(
+                sandbox, stage, relative, "connect_failed", denied, absent, observation="\n".join(refused)
+            )
+        )
+    confirmed = [
+        line
+        for line in policy
+        if "Couldn't connect to server" in line or "Failed to connect" in line
+    ]
+    if confirmed:
+        probes.append(
+            RuntimeProbe(
+                sandbox,
+                stage,
+                relative,
+                "connect_denied",
+                denied,
+                absent,
+                observation="\n".join(confirmed),
+            )
+        )
+    elif generic:
+        probes.append(
+            RuntimeProbe(
+                sandbox, stage, relative, "connect_failed", denied, absent, observation="\n".join(generic)
+            )
+        )
+    elif denied and not dns and not refused:
+        probes.append(
+            RuntimeProbe(sandbox, stage, relative, "filesystem_denied", denied, absent)
         )
     return probes
 

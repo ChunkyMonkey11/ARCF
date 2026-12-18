@@ -1,8 +1,107 @@
 # ARCF
 
-Agent Runtime Conformance Framework. It checks whether a running agent sandbox enforces the policy that was declared for it.
+Agent Runtime Conformance Framework. It compares a declared sandbox policy with the evidence saved from a run.
 
-OpenShell's policy prover checks the policy file. ARCF checks the running sandbox. A prover pass does not mean the sandbox enforces the file.
+OpenShell's policy prover checks a policy file. ARCF reads the saved prover result and the saved sandbox observations. A prover pass does not mean the sandbox enforces that file. ARCF does not currently guarantee continuous runtime enforcement. A repeated effective hash is two samples. The time between those samples was not observed.
+
+## What is implemented
+
+ARCF replays the files in `cases/`. It does not start a sandbox. It does not collect new evidence. It does not attest a prover binary. It does not store an immutable policy snapshot.
+
+The current result is an applicability verdict for saved evidence:
+
+- `reusable` means the formal dependencies were recorded on both records, the recorded values match, and the outcome is `within_boundary` or `exceeds_boundary`.
+- `stale` means a recorded dependency on both records does not match.
+- `unresolved` means a required recorded dependency is missing, or the outcome cannot be reused.
+
+Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence.
+
+## What is not implemented
+
+These items are the next milestone. They are not present in this repository.
+
+- Reliable live evidence collection.
+- Binding a digest to the original verification by hashing a known file or prover binary.
+- Runtime attestation.
+- Immutable policy snapshots.
+- A database, a dashboard, or a distributed service.
+
+## Architecture
+
+`cases/` holds the experiments. Each case keeps its policy files next to the results those files produced. `assurance/replay.py` reads those files and does not rewrite them. `assurance/tracker.py` compares the loaded records and decides whether a saved result still applies. `assurance/test_replay.py` checks the saved cases. `assurance/test_validity.py` checks synthetic evidence. The tests do not require a running gateway.
+
+A value is `recorded` when the original verification or observation stored it. A value is `established` when replay or a later investigation supplies it. Established provenance is kept on the record. It is not relabeled as recorded provenance. Established provenance does not authorize formal reuse. Established provenance does not by itself confirm a historical mismatch.
+
+The applicability basis names the provenance the classifier compared. `recorded` means at least one recorded dependency was compared. `missing` means no recorded dependency was compared. `inferred` is used by the older sandbox-name join. That join does not assign an effective hash to evidence that did not record one.
+
+## Repository structure
+
+```
+cases/filesystem-boundary/    path rules, prover output, and sandbox logs
+cases/provider-attachment/    provider attach and detach
+cases/network-boundary/       network rules and an open connection at detach
+assurance/replay.py           load cases/ into records
+assurance/tracker.py          compare records and classify applicability
+assurance/test_replay.py      checks against the saved cases
+assurance/test_validity.py    synthetic validity checks
+agent.md                      working rules for the next change
+```
+
+## Evidence validity
+
+Formal evidence and runtime evidence stay separate.
+
+Formal reuse requires all of these on the evidence record and on the subject record, in `recorded_fields`:
+
+1. Candidate policy digest, as 64 lowercase hexadecimal characters.
+2. Boundary policy digest, in the same form.
+3. Prover binary digest, in the same form.
+4. Check type, as a non-empty string.
+5. Coverage, as a non-empty list of non-empty strings.
+6. Assumptions, as a string, mapping, or sequence.
+7. One outcome field, either `result` or `outcome`.
+
+A prover name and version are not a prover identity. A recorded digest string is not authenticated. The check accepts the character form. It does not hash a known file or a known binary. The SHA-256 of a saved file computed during replay is established provenance. It is not the digest bound to the historical verification. `error`, `unsupported`, and `inconclusive` are not successful verification.
+
+Runtime applicability requires a recorded sandbox id and a recorded policy generation on both records. A sandbox name is not that identity. An established sandbox id or policy generation does not confirm a mismatch. When both recorded values match, the verdict stays `unresolved` with the reason `runtime evidence is not reused`.
+
+Malformed `recorded_fields` or `established_fields` metadata does not authorize reuse and does not confirm a mismatch. A string, a mapping, a number, or a mixed sequence is empty provenance.
+
+## How to run
+
+Replay the saved cases:
+
+```sh
+python3 -m assurance.replay
+```
+
+Run the tests:
+
+```sh
+python3 -m unittest assurance.test_replay assurance.test_validity
+```
+
+Re-run the saved filesystem prover checks. This needs `openshell-prover` on the path. It does not start a sandbox.
+
+```sh
+cases/filesystem-boundary/run.sh
+```
+
+The provider and network experiments were run on OpenShell 0.1.12. This repository does not include a script that repeats those sandbox runs. The saved files are the experiment.
+
+## Current limitations
+
+- The saved formal records do not contain recorded candidate digests, boundary digests, prover digests, or assumptions. The saved replay therefore has no `reusable` formal verdict.
+- Saved runtime probes do not record a sandbox id or a policy generation. Those rows are `unresolved`. Their basis is `missing`.
+- A matching pair of effective hashes does not show that enforcement continued between the samples.
+- Correlation ids are not loaded from the saved command files. The field exists on the record and defaults to empty.
+- A check type is any non-empty string. The classifier does not look up a fixed set of check names.
+- One bad item in a provenance sequence drops the whole sequence. A recorded mismatch inside that mixed sequence is not reported as `stale`.
+- A same-line `Connection refused` together with a policy phrase is classified as `connect_failed`.
+
+## Next milestone
+
+The next milestone is reliable live evidence collection. It is not started. Collection has to record the formal dependencies and the runtime identity at execution time. A digest recorded there still needs a defined authentication rule before it can be treated as proof that a known file or binary was measured.
 
 ## What is here
 
@@ -72,7 +171,7 @@ Each comparison keeps its own results. `cases/filesystem-boundary/prover-version
 
 ## Assurance replay
 
-`assurance/` reads the saved case files and compares them. It does not start a sandbox, and it does not change the files in `cases/`. `observations.txt` and `conclusions.txt` stay write-ups. The replay does not turn that prose into findings.
+`assurance/` reads the saved case files and compares them. It does not start a sandbox, and it does not change the files in `cases/`. `observations.txt` and `conclusions.txt` stay write-ups. The replay does not turn that prose into findings or measurements.
 
 ```sh
 python3 -m assurance.replay
@@ -87,8 +186,8 @@ From these records the replay reports:
 - Startup enrichment on `arcf-net-within` and `arcf-net-exceeds`. The log says the policy was enriched with baseline filesystem paths, and the loaded body adds write `/tmp`. The within file is `within_boundary`. The loaded body against the same boundary is `exceeds_boundary`.
 - Effective-hash returns. `arcf-detach-dns` goes from `948486e1...` to `d80fb307...` and back. `arcf-net-hold` returns to `948486e1...` twice, and the reattach is a return to `edf4a2aa...` between those two. A repeated hash is two samples. The interval between them was not observed, so the replay does not treat the return as uninterrupted enforcement.
 - Reload windows on `arcf-net-hold`. The first detach receipt is complete and the log reaches generation 3, with no tick between the detach command and the reload. The second detach still receives ticks after the command starts and before the reload into generation 5. On `arcf-provider-net`, policy list says stored revision 2, hash `948486e1...`, is loaded, while the sandbox log reloads `429e3997...`. That effective body includes read `/etc`, and `runtime-etc.txt` still records `Permission denied` for `/etc/resolv.conf`. That probe has no timestamp.
-- Evidence applicability is separate from the recorded outcome. Formal reuse needs the candidate and boundary content digests, a sufficient prover identity, the check type, coverage, and the recorded assumptions. A digest is the SHA-256 of the one saved file that path resolves to. The filename is not the content. A missing digest, assumption, or prover identity is unresolved. A confirmed mismatch is stale. `unsupported`, `error`, and `inconclusive` are not successful verification. None of the saved prover results record assumptions or a prover digest, so this dataset has no reusable verdict.
-- A sandbox name or a stage hash is not provenance. Those legacy joins are unresolved, and the stage hash is not written onto the prover result or the runtime probe. Runtime evidence is not restored when an effective hash returns. The saved probes do not record a sandbox id or a policy generation, so the detach and hold returns stay unresolved rather than being marked current again. Two prover results with the same inputs are both kept. A detach receipt counts only when its timestamp falls between that detach command and the next one.
+- Evidence applicability is separate from the recorded outcome. The rules are in "Evidence validity" above. None of the saved prover results record assumptions or a prover digest, so this dataset has no reusable verdict. The replay-time file hash is established provenance.
+- A sandbox name or a stage hash is not provenance. Those legacy joins are unresolved, and the stage hash is not written onto the prover result or the runtime probe. Runtime evidence is not restored when an effective hash returns. The saved probes do not record a sandbox id or a policy generation, so those rows stay unresolved with basis `missing`. They are not marked current again. Two prover results with the same inputs are both kept. A detach receipt counts only when its timestamp falls between that detach command and the next one.
 - The attached policy body on `arcf-detach-dns` matches the attached bodies saved for `arcf-provider-dns` and for `arcf-provider-net` after the `/etc` revision, under hashes `d80fb307...` and `429e3997...`. Equal bodies are not an enforcement identity.
 
 The filesystem runtime record for `arcf-fs-within` has the sandbox name and `2026-12-16T19:50:26Z`. Its hash, sandbox id, config revision, policy generation, and boundary are missing. `nested-write`, `error`, and `rule-limit` are prover results with no sandbox. The `arcf-net-within` create record keeps both versions it contains: admission policy version 2 and `current_policy_version` 0.
@@ -107,4 +206,4 @@ OpenShell 0.1.12 is installed with Homebrew. The local gateway uses the Docker d
 
 ## Recorded
 
-The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. No next experiment is chosen.
+The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. The evidence-validity rules above are implemented. Reliable live evidence collection is the next milestone. It is not started.

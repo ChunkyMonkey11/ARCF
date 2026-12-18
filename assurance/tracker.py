@@ -8,6 +8,7 @@ contain stay missing.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 
 
@@ -110,6 +111,7 @@ class RuntimeProbe:
     result: str
     denied_paths: tuple
     when: object
+    observation: str = ""
 
 
 @dataclass
@@ -122,6 +124,7 @@ class LogEvent:
     version: str | None = None
     captured_generation: str | None = None
     current_generation: str | None = None
+    correlation_id: str | None = None
 
 
 @dataclass
@@ -131,6 +134,7 @@ class CommandMark:
     when: float
     kind: str
     source: str
+    correlation_id: str | None = None
 
 
 @dataclass
@@ -143,6 +147,7 @@ class Receipt:
     wait_outcome: str
     source: str
     sandbox_id: str
+    correlation_id: str | None = None
 
 
 @dataclass
@@ -488,13 +493,22 @@ def reload_windows(commands, events, ticks, receipts):
             if not later_reloads:
                 continue
             reload = later_reloads[0]
-            later_stales = [item for item in stales if item.when >= reload.when]
+            if not _correlation_compatible(begin, reload) or _reload_association_ambiguous(
+                begin, reload, sandbox_begins, reloads
+            ):
+                findings.append(_unresolved_reload(sandbox, begin))
+                continue
+            later_stales = [
+                item
+                for item in stales
+                if item.when >= reload.when and _correlation_compatible(reload, item)
+            ]
             stale = later_stales[0] if later_stales else None
             if stale is None:
                 continue
             pending = [tick for tick in sandbox_ticks if begin.when < tick < reload.when]
             later_begin = sandbox_begins[index + 1] if index + 1 < len(sandbox_begins) else None
-            receipt = _receipt_in_window(begin, later_begin, detaches)
+            receipt = _receipt_in_window(begin, later_begin, detaches, reload)
             if pending:
                 status = "pending_then_completed"
                 pending_activity = "ticks_received"
@@ -621,13 +635,77 @@ def equal_bodies_different_hashes(snapshots):
     return findings
 
 
-def _receipt_in_window(begin, later_begin, receipts):
+def _correlation_id(item):
+    value = getattr(item, "correlation_id", None)
+    if isinstance(value, str) and value:
+        return value
+    return None
+
+
+def _correlation_compatible(left, right):
+    """Ids that are present have to name the same operation, including when only one side has one."""
+    left_id = _correlation_id(left)
+    right_id = _correlation_id(right)
+    if left_id is None and right_id is None:
+        return True
+    return left_id is not None and left_id == right_id
+
+
+def _first_reload_after(begin, reloads):
+    for item in reloads:
+        if item.when > begin.when:
+            return item
+    return None
+
+
+def _reload_association_ambiguous(begin, reload, begins, reloads):
+    """Two open detaches cannot share a reload without a correlation id that matches only one of them."""
+    claimants = [
+        item for item in begins if _first_reload_after(item, reloads) is reload
+    ]
+    if len(claimants) <= 1:
+        return False
+    begin_id = _correlation_id(begin)
+    reload_id = _correlation_id(reload)
+    if begin_id is None or reload_id is None or begin_id != reload_id:
+        return True
+    matched = [item for item in claimants if _correlation_id(item) == reload_id]
+    return len(matched) != 1
+
+
+def _unresolved_reload(sandbox, begin):
+    unresolved = Missing(
+        "overlapping detach operations are not uniquely associated with this reload"
+    )
+    return Finding(
+        "reload_window",
+        sandbox,
+        begin.source,
+        status="unresolved",
+        completed_effective_hash=unresolved,
+        captured_generation=unresolved,
+        current_generation=unresolved,
+        pending_tick_count=0,
+        pending_runtime_activity=unresolved,
+        pending_started_at=begin.when,
+        earliest_pending_tick_at=unresolved,
+        latest_pending_tick_at=unresolved,
+        sandbox_reload_at=unresolved,
+        control_plane_outcome=unresolved,
+        uninterrupted_enforcement=UNINTERRUPTED,
+        policy_generation=unresolved,
+    )
+
+
+def _receipt_in_window(begin, later_begin, receipts, reload):
     end = later_begin.when if later_begin is not None else None
     matched = []
     for receipt in receipts:
         if receipt.when < begin.when:
             continue
         if end is not None and receipt.when >= end:
+            continue
+        if not _correlation_compatible(reload, receipt):
             continue
         matched.append(receipt)
     if len(matched) == 1:
@@ -679,6 +757,8 @@ def evidence_judgments(snapshots, formal_checks, probes):
 
 
 COMPLETED_VERDICTS = {"within_boundary", "exceeds_boundary"}
+# Each dependency must be recorded on the evidence and on the subject.
+# A value established later is not a recorded dependency.
 FORMAL_FIELDS = (
     ("candidate_digest", "candidate content"),
     ("boundary_digest", "boundary content"),
@@ -702,16 +782,30 @@ def _source_of(record):
     return getattr(record, "source", "") or ""
 
 
+def _field_names(record, attribute):
+    """Names in one provenance set.
+
+    A string, mapping, number, or mixed sequence is malformed. Malformed
+    metadata is empty. It does not authorize reuse and it does not confirm
+    a mismatch.
+    """
+    raw = record.get(attribute) if _as_mapping(record) else getattr(record, attribute, None)
+    if not isinstance(raw, (set, frozenset, list, tuple)):
+        return frozenset()
+    names = []
+    for name in raw:
+        if not isinstance(name, str) or not name:
+            return frozenset()
+        names.append(name)
+    return frozenset(names)
+
+
 def _recorded_fields(record):
-    if _as_mapping(record):
-        return record.get("recorded_fields") or frozenset()
-    return getattr(record, "recorded_fields", frozenset()) or frozenset()
+    return _field_names(record, "recorded_fields")
 
 
 def _established_fields(record):
-    if _as_mapping(record):
-        return record.get("established_fields") or frozenset()
-    return getattr(record, "established_fields", frozenset()) or frozenset()
+    return _field_names(record, "established_fields")
 
 
 def _stored_value(record, field):
@@ -746,31 +840,93 @@ def _outcome_of(record):
 def _coverage_value(value):
     if isinstance(value, Missing):
         return value
-    domains = (value,) if isinstance(value, str) else tuple(value)
-    if not domains:
+    if not isinstance(value, (list, tuple)):
+        return Missing("coverage is malformed")
+    if not value:
         return Missing("coverage has no domains")
+    domains = []
+    for domain in value:
+        if not isinstance(domain, str) or not domain:
+            return Missing("coverage is malformed")
+        domains.append(domain)
     return tuple(sorted(domains))
+
+
+def _check_type_value(value):
+    if isinstance(value, Missing):
+        return value
+    if isinstance(value, str) and value:
+        return value
+    return Missing("check type is malformed")
 
 
 def _assumption_value(value):
     if isinstance(value, Missing):
         return value
+    return _normalize_assumption(value)
+
+
+def _normalize_assumption(value):
     if isinstance(value, str):
-        return (value,)
-    return tuple(value)
+        return ("s", value)
+    if isinstance(value, dict):
+        items = []
+        for key, item in value.items():
+            if not isinstance(key, str):
+                return Missing("assumptions are malformed")
+            normalized = _normalize_assumption(item)
+            if isinstance(normalized, Missing):
+                return normalized
+            items.append((key, normalized))
+        try:
+            return ("d", tuple(sorted(items)))
+        except TypeError:
+            return Missing("assumptions are malformed")
+    if isinstance(value, (list, tuple)):
+        items = []
+        for item in value:
+            normalized = _normalize_assumption(item)
+            if isinstance(normalized, Missing):
+                return normalized
+            items.append(normalized)
+        return ("l", tuple(items))
+    return Missing("assumptions are malformed")
+
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _valid_digest(value):
+    """True when the text has SHA-256 form.
+
+    A recorded digest is not authenticated. This check does not hash a known
+    file or prover binary. It does not prove that the text was bound to the
+    original verification.
+    """
+    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
+
+
+def _formal_dependency(value, field):
+    if field in {"candidate_digest", "boundary_digest"}:
+        if _valid_digest(value):
+            return value
+        return Missing("digest is not a SHA-256 digest")
+    if field == "coverage":
+        return _coverage_value(value)
+    if field == "check_type":
+        return _check_type_value(value)
+    if field == "assumptions":
+        return _assumption_value(value)
+    return Missing(f"{field} is not recorded")
 
 
 def _prover_identity(record):
+    if "prover_digest" not in _recorded_fields(record):
+        return Missing("prover identity is not sufficient"), "missing"
     digest, digest_basis = _usable_value(record, "prover_digest")
-    if not isinstance(digest, Missing):
+    if digest_basis == "recorded" and _valid_digest(digest):
         return ("digest", digest), digest_basis
-    name, name_basis = _usable_value(record, "prover_name")
-    version, version_basis = _usable_value(record, "prover_version")
-    if not isinstance(name, Missing) and not isinstance(version, Missing):
-        bases = {name_basis, version_basis}
-        basis = "established" if "established" in bases else "recorded"
-        return ("named", name, version), basis
-    return Missing("prover identity is not sufficient"), "missing"
+    return Missing("prover digest is not a valid cryptographic digest"), "recorded"
 
 
 def _applicability(status, outcome, reason, evidence, subject, basis="recorded"):
@@ -785,30 +941,61 @@ def _applicability(status, outcome, reason, evidence, subject, basis="recorded")
 
 
 def _decision_basis(origins):
-    return "established" if "established" in origins else "recorded"
+    if "established" in origins:
+        return "established"
+    if "recorded" in origins:
+        return "recorded"
+    return "missing"
+
+
+def _outcome_names(record):
+    return [name for name in ("result", "outcome") if name in _recorded_fields(record)]
+
+
+def _recorded_outcome(record):
+    """One recorded outcome field. Two names, or a value on the other name, are not that field."""
+    names = _outcome_names(record)
+    if len(names) != 1:
+        if names:
+            return Missing("ambiguous outcome field"), None
+        return Missing("no outcome recorded"), None
+    name = names[0]
+    value = record.get(name) if _as_mapping(record) else getattr(record, name, None)
+    if not isinstance(value, str) or not value:
+        return Missing("no outcome recorded"), None
+    return value, name
 
 
 def classify_formal(evidence, question):
-    outcome = _outcome_of(evidence)
+    outcome, outcome_field = _recorded_outcome(evidence)
+    question_outcome, question_field = _recorded_outcome(question)
     mismatches = []
     missing = []
     origins = []
+    outcome_conflict = False
     for field, label in FORMAL_FIELDS:
         left, left_basis = _usable_value(evidence, field)
         right, right_basis = _usable_value(question, field)
-        if field == "coverage":
-            left = _coverage_value(left)
-            right = _coverage_value(right)
-        elif field == "assumptions":
-            left = _assumption_value(left)
-            right = _assumption_value(right)
+        # A value established by replay or investigation is not a recorded
+        # dependency. It cannot authorize reuse or a confirmed mismatch.
+        # The same rule applies to the evidence record and the subject record.
+        if left_basis != "recorded" or right_basis != "recorded":
+            missing.append(label)
+            continue
+        left = _formal_dependency(left, field)
+        right = _formal_dependency(right, field)
         if isinstance(left, Missing) or isinstance(right, Missing):
             missing.append(label)
-        elif left != right:
+            continue
+        origins.extend(("recorded", "recorded"))
+        if left != right:
             mismatches.append(label)
-            origins.extend((left_basis, right_basis))
-        else:
-            origins.extend((left_basis, right_basis))
+    if isinstance(outcome, Missing) or outcome_field is None:
+        missing.append("outcome")
+    elif question_field != outcome_field or isinstance(question_outcome, Missing):
+        missing.append("outcome")
+    elif question_outcome != outcome:
+        outcome_conflict = True
     left_prover, left_prover_basis = _prover_identity(evidence)
     right_prover, right_prover_basis = _prover_identity(question)
     if isinstance(left_prover, Missing) or isinstance(right_prover, Missing):
@@ -839,14 +1026,14 @@ def classify_formal(evidence, question):
             question,
             basis,
         )
-    question_outcome, _question_basis = _usable_value(question, "result")
-    if not isinstance(question_outcome, Missing) and question_outcome != outcome:
+    if outcome_conflict:
         return _applicability(
             "unresolved",
             outcome,
             "conflicting outcomes for the same formal inputs",
             evidence,
             question,
+            basis,
         )
     if outcome not in COMPLETED_VERDICTS:
         return _applicability(
@@ -855,24 +1042,50 @@ def classify_formal(evidence, question):
             "this result is not a successful verification",
             evidence,
             question,
+            basis,
         )
-    return _applicability("reusable", outcome, "recorded formal inputs match", evidence, question)
+    if basis != "recorded":
+        return _applicability(
+            "unresolved",
+            outcome,
+            "formal reuse requires recorded provenance",
+            evidence,
+            question,
+            basis,
+        )
+    return _applicability(
+        "reusable",
+        outcome,
+        "recorded formal inputs match",
+        evidence,
+        question,
+        basis,
+    )
 
 
 def classify_runtime(evidence, subject):
     outcome = _outcome_of(evidence)
     mismatches = []
     missing = []
+    origins = []
     for field, label in (
         ("sandbox_id", "sandbox id"),
         ("policy_generation", "policy generation"),
     ):
-        left = _usable_value(evidence, field)[0]
-        right = _usable_value(subject, field)[0]
+        left, left_basis = _usable_value(evidence, field)
+        right, right_basis = _usable_value(subject, field)
+        # An id or generation established later is not a recorded runtime dependency.
+        # It cannot confirm a mismatch, and it cannot authorize reuse.
+        if left_basis != "recorded" or right_basis != "recorded":
+            missing.append(label)
+            continue
         if isinstance(left, Missing) or isinstance(right, Missing):
             missing.append(label)
-        elif left != right:
+            continue
+        origins.extend(("recorded", "recorded"))
+        if left != right:
             mismatches.append(label)
+    basis = _decision_basis(origins)
     hash_returned = bool(subject.get("hash_returned")) if _as_mapping(subject) else bool(
         getattr(subject, "hash_returned", False)
     )
@@ -881,7 +1094,7 @@ def classify_runtime(evidence, subject):
             reason = "a returned effective hash does not restore runtime evidence"
         else:
             reason = "confirmed mismatch: " + ", ".join(mismatches)
-        return _applicability("stale", outcome, reason, evidence, subject)
+        return _applicability("stale", outcome, reason, evidence, subject, basis)
     if hash_returned:
         return _applicability(
             "unresolved",
@@ -889,6 +1102,7 @@ def classify_runtime(evidence, subject):
             "a returned effective hash does not restore runtime evidence",
             evidence,
             subject,
+            basis,
         )
     identity_recorded = not missing
     subject_outcome = _outcome_of(subject)
@@ -899,6 +1113,7 @@ def classify_runtime(evidence, subject):
             "conflicting outcomes for the same enforcement window",
             evidence,
             subject,
+            basis,
         )
     if missing:
         return _applicability(
@@ -907,6 +1122,7 @@ def classify_runtime(evidence, subject):
             "missing " + ", ".join(missing),
             evidence,
             subject,
+            basis,
         )
     return _applicability(
         "unresolved",
@@ -914,6 +1130,7 @@ def classify_runtime(evidence, subject):
         "runtime evidence is not reused",
         evidence,
         subject,
+        basis,
     )
 
 

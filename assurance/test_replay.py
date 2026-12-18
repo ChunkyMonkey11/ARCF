@@ -23,6 +23,16 @@ EFFECTIVE_HOLD_ATTACHED = "edf4a2aad9f32113e753712e732f98492f29c18b887bd2b7ba8ef
 LOADED_WITHIN = "91acadc7d56c13cd097146726848ac63508d6424b87f6e3a3c3b77b748c443fe"
 
 
+def _narrative_writeup(source):
+    name = source.rsplit("/", 1)[-1]
+    return (
+        name == "observations.txt"
+        or name.endswith("-observations.txt")
+        or name == "conclusions.txt"
+        or name.endswith("-conclusions.txt")
+    )
+
+
 class ReplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -148,7 +158,7 @@ class ReplayTests(unittest.TestCase):
             ("detached", "detach-prover-before.txt", "within_boundary"),
             ("attached", "detach-prover-before.txt", "within_boundary"),
             ("detached", "detach-runtime-attached.txt", "http_200"),
-            ("detached", "detach-runtime-detached.txt", "connect_denied"),
+            ("detached", "detach-runtime-detached.txt", "connect_failed"),
         )
         for stage, source, result in checks:
             verdict = self.report.judgment(
@@ -177,8 +187,8 @@ class ReplayTests(unittest.TestCase):
         for item in restored:
             self.assertEqual(item.status, "unresolved")
 
-    def test_saved_input_bytes_decide_content_identity(self):
-        """Fails if filename text is compared instead of the saved policy bytes."""
+    def test_replay_digests_do_not_decide_historical_identity(self):
+        """Fails if a replay-time content hash authorizes reuse or confirms a historical mismatch."""
         within = self._formal_record(
             "cases/network-boundary/results/within.json", "candidate-within.yaml"
         )
@@ -187,7 +197,8 @@ class ReplayTests(unittest.TestCase):
         )
         same_bytes = classify_formal(within, repeated)
         self.assertEqual(same_bytes.status, "unresolved")
-        self.assertEqual(same_bytes.basis, "established")
+        self.assertNotEqual(same_bytes.status, "reusable")
+        self.assertNotEqual(same_bytes.basis, "established")
         self.assertNotIsInstance(within.candidate_digest, Missing)
         self.assertEqual(within.candidate_digest, repeated.candidate_digest)
 
@@ -199,8 +210,9 @@ class ReplayTests(unittest.TestCase):
         )
         different_bytes = classify_formal(original, other)
         self.assertEqual(different_bytes.outcome, "within_boundary")
-        self.assertEqual(different_bytes.status, "stale")
-        self.assertEqual(different_bytes.basis, "established")
+        self.assertEqual(different_bytes.status, "unresolved")
+        self.assertNotEqual(different_bytes.status, "stale")
+        self.assertNotIn("confirmed mismatch", different_bytes.reason)
 
     def _formal_record(self, source, candidate):
         matches = [
@@ -303,6 +315,16 @@ class ReplayTests(unittest.TestCase):
         sources = {finding.source for finding in self.report.findings}
         self.assertFalse(any(source.endswith("conclusions.txt") for source in sources))
         self.assertFalse(any(source.endswith("observations.txt") for source in sources))
+
+    def test_narrative_writeups_are_not_measurements(self):
+        """Fails if a write-up is parsed into a probe, prover result, or reload event."""
+        measured = {finding.source for finding in self.report.findings}
+        measured.update(item.evidence_source for item in self.report.applicabilities)
+        measured.update(item.subject_source for item in self.report.applicabilities)
+        measured.update(item.source for item in self.report.formal_records)
+        narrative = [source for source in measured if _narrative_writeup(source)]
+        self.assertEqual(narrative, [])
+        self.assertEqual(self.report.modified_case_files, ())
 
 
 if __name__ == "__main__":
