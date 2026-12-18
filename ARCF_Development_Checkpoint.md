@@ -236,4 +236,4 @@ Repository URL: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/evidence-validity`
 
-Push confirmation: pending the push of `dev/evidence-validity` to `origin`. `main` is not updated by that push.
+Push confirmation: `git push -u origin dev/evidence-validity` completed. GitHub stored the new branch `origin/dev/evidence-validity`. The remote accepted `a531651e60ae3e6ac88f82028a83877dcd34697d` and `6c282b21eddfa76eda4e7ef70a2410651adaa23b`. `main` stayed at `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This confirmation is committed after that push and pushed in a follow-up. The branch was not merged.
