@@ -220,7 +220,7 @@ Base: `0eb9e2605f31bdfca42898b0e592bd0d3c4421f0` on `dev/classifier-correctness-
 
 `main`: `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This work does not merge into `main`.
 
-Implementation commit: recorded by the following commit on `dev/verification-contract`.
+Implementation commit: `594257e2e41fa57fa35d9c1fede9ad692b703c26`. This review records that SHA in the following commit. The branch tip of that commit is the tip until the push.
 
 Excluded from the commit:
 

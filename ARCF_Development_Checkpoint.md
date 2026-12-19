@@ -50,4 +50,4 @@ Repository: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/verification-contract`
 
-`main` is not updated by this milestone. Base commit: `0eb9e2605f31bdfca42898b0e592bd0d3c4421f0`. Implementation commit: recorded by the following commit on this branch.
+`main` is not updated by this milestone. Base commit: `0eb9e2605f31bdfca42898b0e592bd0d3c4421f0`. Implementation commit: `594257e2e41fa57fa35d9c1fede9ad692b703c26`. This checkpoint records that SHA. The branch tip is the commit that adds this recorded SHA.
