@@ -5562,5 +5562,5 @@ Excluded from the commit:
 - `ARCF_Provenance_Correctness_Review.md`
 - `.DS_Store`
 
-Push confirmation is recorded after `git push -u origin dev/prover-identity-and-dependencies`.
+Push confirmation: `git push -u origin dev/prover-identity-and-dependencies` completed. GitHub stored the new branch. The remote accepted `b31291a3f5b6b13e25e99d0067501eb3d5a431f9` and `cd22382d26fd542a99bb9c5d8513eb2e4cc4cf68`. `origin/main` stayed at `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This sentence is committed after that push. The branch was not merged.
 
