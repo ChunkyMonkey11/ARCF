@@ -4,3 +4,6 @@
 *.pem
 *.key
 credentials.json
+
+# Protected prover copies are local executables. Evidence records the digest.
+collection/**/prover.snapshot

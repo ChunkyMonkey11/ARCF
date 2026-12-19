@@ -1,0 +1,190 @@
+{
+  "configuration": {
+    "actual_check_type": "boundary",
+    "actual_coverage": null,
+    "assumptions": null,
+    "dependencies": [
+      {
+        "detail": "library could not be opened: No such file or directory",
+        "name": "/usr/lib/libc++.1.dylib",
+        "status": "known_not_captured"
+      },
+      {
+        "detail": "library could not be opened: No such file or directory",
+        "name": "/usr/lib/libiconv.2.dylib",
+        "status": "known_not_captured"
+      },
+      {
+        "detail": "library could not be opened: No such file or directory",
+        "name": "/usr/lib/libSystem.B.dylib",
+        "status": "known_not_captured"
+      },
+      {
+        "detail": "otool -L names three direct libraries. A separate inspection with DYLD_PRINT_LIBRARIES showed libSystem loading many more libraries. That inspection was not part of this execution, and those files are not hashed here.",
+        "name": "transitive_dynamic_libraries",
+        "status": "unknown"
+      },
+      {
+        "detail": "The check command is given two snapshot paths. Files the prover may open besides those paths and its direct libraries were not traced. fs_usage on this machine requires root and was not run.",
+        "name": "other_files_opened_by_the_prover",
+        "status": "unknown"
+      },
+      {
+        "detail": "openshell-prover check does not take a sandbox image. This run does not establish the sandbox filesystem.",
+        "name": "sandbox_image",
+        "status": "not_used_by_this_prover"
+      },
+      {
+        "detail": "openshell-prover check does not read the OpenShell gateway. Gateway configuration was not an input to this execution.",
+        "name": "gateway_configuration",
+        "status": "not_used_by_this_prover"
+      }
+    ],
+    "environment": {
+      "child_environment": {
+        "LC_ALL": "C"
+      },
+      "machine": "arm64",
+      "parent_environment_forwarded": false,
+      "platform": "macOS-26.6.2-arm64-arm-64bit",
+      "prover_identity_limit": "The executed file is the realpath of openshell-prover. Its SHA-256 was read from a read-only descriptor immediately before the check. The kernel executes that path, not the descriptor. An otool -L install name is hashed only when that path opens as a regular file. A path that cannot be opened stays known_not_captured and has no digest. Libraries that libSystem loads later are not. The binary is ad-hoc linker-signed. It is not immutable, and this collector does not change the installed prover.",
+      "prover_version_command": "openshell-prover 0.1.12",
+      "prover_version_command_exit": 0,
+      "python": "3.9.6"
+    },
+    "reported_coverage": [
+      "filesystem",
+      "network_l4",
+      "network_rest",
+      "process",
+      "landlock"
+    ],
+    "requested_check_type": "boundary",
+    "timeout": "10s"
+  },
+  "evidence_schema_version": 1,
+  "execution": {
+    "collector_version": "1",
+    "completed_at": "2026-12-19T00:07:24.662630+00:00",
+    "id": "d678100c30dc4a1fa82ab6a7bcfd19d2",
+    "monotonic_elapsed_seconds": 0.0019877910000000026,
+    "source_commit": "0851e43df23192ceecc5b7bb88ac4d9a0d7521f2",
+    "source_commit_contains_collector": false,
+    "started_at": "2026-12-19T00:07:24.660630+00:00"
+  },
+  "inputs": {
+    "boundary": {
+      "digest": "03a2eb4ce4757be4ab689a8f8237282ef6dd7943d00b3c7527c7ddbfaa5d14b7",
+      "snapshot_path": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/boundary.snapshot",
+      "source_path": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/boundary.yaml"
+    },
+    "candidate": {
+      "digest": "6ddd05e09003ebd6a03b6a52a20ff6aeccdb1831bd287c750b2f9d6ad5d1da13",
+      "snapshot_path": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/candidate.snapshot",
+      "source_path": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/candidate.yaml"
+    },
+    "digest_algorithm": "sha256",
+    "selection": {
+      "atomic_configuration_capture": false,
+      "boundary_read_at": "2026-12-19T00:07:24.628549+00:00",
+      "candidate_read_at": "2026-12-19T00:07:24.628432+00:00",
+      "detail": "The candidate and the boundary are read as two separate files, in that order. This run does not capture one live OpenShell configuration revision atomically.",
+      "method": "caller_selected_paths"
+    }
+  },
+  "integrity": {
+    "boundary": {
+      "captured_digest": "03a2eb4ce4757be4ab689a8f8237282ef6dd7943d00b3c7527c7ddbfaa5d14b7",
+      "fd_digest": "03a2eb4ce4757be4ab689a8f8237282ef6dd7943d00b3c7527c7ddbfaa5d14b7",
+      "matches_captured_bytes": true,
+      "nbytes": 65,
+      "path_inode_matches_held_descriptor": true,
+      "user_immutable": true
+    },
+    "candidate": {
+      "captured_digest": "6ddd05e09003ebd6a03b6a52a20ff6aeccdb1831bd287c750b2f9d6ad5d1da13",
+      "fd_digest": "6ddd05e09003ebd6a03b6a52a20ff6aeccdb1831bd287c750b2f9d6ad5d1da13",
+      "matches_captured_bytes": true,
+      "nbytes": 54,
+      "path_inode_matches_held_descriptor": true,
+      "user_immutable": true
+    },
+    "detail": "The collector reads each source file without following a symlink, writes those bytes into a new directory with O_EXCL, closes the writable descriptor, and sets UF_IMMUTABLE on both snapshot files and on the snapshot directory. It then reopens each snapshot read-only and holds that descriptor. While the flag stays set, write, unlink, rename, create, and chmod fail for any process that has not cleared the flag. The file owner and root can clear UF_IMMUTABLE. Mode 0400 is not that protection: the owner can chmod a mode-0400 file after the flag is cleared. A matching digest before and after the run is only a diagnostic. The held descriptor sees the inode that was locked, and the directory flag is what prevents the path from being replaced by a principal who cannot clear the flag. The host kernel and the collector user are trusted for this mechanism.",
+    "held_read_only_descriptors": true,
+    "mechanism": "UF_IMMUTABLE",
+    "mode_bits_are_not_the_protection": true,
+    "owner_can_clear_flag": true,
+    "prover_inode_matches_after_exec": true,
+    "root_can_clear_flag": true,
+    "snapshot_boundary_read_at": "2026-12-19T00:07:24.628549+00:00",
+    "snapshot_candidate_read_at": "2026-12-19T00:07:24.628432+00:00",
+    "writable_descriptor_closed_before_lock": true
+  },
+  "integrity_ok": true,
+  "provenance": {
+    "actual_check_type": "reported_by_prover",
+    "actual_coverage": "missing",
+    "argv": "captured",
+    "assumptions": "missing",
+    "boundary_digest": "captured",
+    "candidate_digest": "captured",
+    "exit_code": "captured",
+    "parsed_outcome": "reported_by_prover",
+    "prover_digest": "captured",
+    "prover_version": "reported_by_prover",
+    "reported_coverage": "reported_by_prover",
+    "requested_check_type": "request_parameter",
+    "timeout": "captured"
+  },
+  "prover": {
+    "argv": [
+      "/opt/homebrew/Cellar/openshell/0.1.12/bin/openshell-prover",
+      "check",
+      "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/candidate.snapshot",
+      "--boundary",
+      "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/boundary.snapshot",
+      "--output",
+      "json",
+      "--timeout",
+      "10s"
+    ],
+    "digest": "c8028d3cfb6c93f2d3fd0422516208834896eedbda6c00eac17f1c030dd68c9b",
+    "digest_algorithm": "sha256",
+    "discovered_path": "/opt/homebrew/bin/openshell-prover",
+    "executable_name": "openshell-prover",
+    "resolved_path": "/opt/homebrew/Cellar/openshell/0.1.12/bin/openshell-prover",
+    "version": "0.1.12"
+  },
+  "result": {
+    "execution_status": "completed",
+    "exit_code": 0,
+    "parse_errors": [],
+    "parsed_outcome": "within_boundary",
+    "prover_output": {
+      "check": "boundary",
+      "counterexample": null,
+      "coverage": {
+        "domains": [
+          "filesystem",
+          "network_l4",
+          "network_rest",
+          "process",
+          "landlock"
+        ]
+      },
+      "exit_code": 0,
+      "inputs": {
+        "boundary": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/boundary.snapshot",
+        "candidate": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/candidate.snapshot"
+      },
+      "prover_version": "0.1.12",
+      "reason": null,
+      "reason_code": null,
+      "result": "within_boundary",
+      "schema_version": 1
+    },
+    "stderr": "",
+    "stdout": "{\n  \"schema_version\": 1,\n  \"prover_version\": \"0.1.12\",\n  \"check\": \"boundary\",\n  \"coverage\": {\n    \"domains\": [\n      \"filesystem\",\n      \"network_l4\",\n      \"network_rest\",\n      \"process\",\n      \"landlock\"\n    ]\n  },\n  \"result\": \"within_boundary\",\n  \"exit_code\": 0,\n  \"inputs\": {\n    \"candidate\": \"/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/candidate.snapshot\",\n    \"boundary\": \"/Users/revant/ARCF/collection/filesystem-boundary/mutation/snapshots/boundary.snapshot\"\n  },\n  \"counterexample\": null,\n  \"reason_code\": null,\n  \"reason\": null\n}\n"
+  },
+  "source": "/Users/revant/ARCF/collection/filesystem-boundary/mutation/evidence.json"
+}

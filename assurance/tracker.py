@@ -846,7 +846,8 @@ def _coverage_value(value):
         return Missing("coverage has no domains")
     domains = []
     for domain in value:
-        if not isinstance(domain, str) or not domain:
+        # A whitespace-only entry is not a coverage domain.
+        if not isinstance(domain, str) or domain.strip() == "":
             return Missing("coverage is malformed")
         domains.append(domain)
     return tuple(sorted(domains))
@@ -855,7 +856,8 @@ def _coverage_value(value):
 def _check_type_value(value):
     if isinstance(value, Missing):
         return value
-    if isinstance(value, str) and value:
+    # A whitespace-only check type is not a recorded check.
+    if isinstance(value, str) and value.strip() != "":
         return value
     return Missing("check type is malformed")
 

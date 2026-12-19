@@ -6,33 +6,64 @@ OpenShell's policy prover checks a policy file. ARCF reads the saved prover resu
 
 ## What is implemented
 
-ARCF replays the files in `cases/`. It does not start a sandbox. It does not collect new evidence. It does not attest a prover binary. It does not store an immutable policy snapshot.
+ARCF replays the files in `cases/`. It does not start a sandbox. Replay does not attest a prover binary.
 
-The current result is an applicability verdict for saved evidence:
+`assurance/collect.py` can run the installed `openshell-prover` on a new request. It copies the candidate, the boundary, and the prover executable into a new directory, sets the macOS user-immutable flag on those files and on the directory, hashes the protected prover copy, and executes that copy for `--version` and for `check`. The original prover path is recorded and is not executed. If the copy cannot be locked, collection stops.
 
-- `reusable` means the formal dependencies were recorded on both records, the recorded values match, and the outcome is `within_boundary` or `exceeds_boundary`.
-- `stale` means a recorded dependency on both records does not match.
-- `unresolved` means a required recorded dependency is missing, or the outcome cannot be reused.
+The applicability verdict is separate from the prover outcome:
 
-Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence.
+- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, and the outcome is `within_boundary` or `exceeds_boundary`.
+- `stale` means a recorded value on both sides does not match, including a dependency identity.
+- `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, or the outcome cannot be reused.
+
+Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence. A saved JSON file does not become trusted because its digests are well formed. The real OpenShell collection remains `unresolved`: run-specific coverage, assumptions, and several host dependencies are not established.
 
 ## What is not implemented
 
-These items are the next milestone. They are not present in this repository.
+These items are not present.
 
-- Reliable live evidence collection.
-- Binding a digest to the original verification by hashing a known file or prover binary.
-- Runtime attestation.
-- Immutable policy snapshots.
-- A database, a dashboard, or a distributed service.
+- Runtime attestation, remote attestation, or a signed statement from the prover publisher.
+- Treating a SHA-256 digest as authentication. The collector computes the digest. It does not prove who published the bytes.
+- Run-specific coverage. The prover's `coverage.domains` list is the static model list. It is stored as `reported_coverage` and is not copied into `actual_coverage`.
+- Invented verification assumptions. The result JSON has no assumptions field, so the evidence leaves assumptions missing.
+- Positive reuse of runtime evidence.
+- A container, a sealed image, or a distributed service.
+- A database or a dashboard.
+- Identity of the dyld shared cache. The dyld file digest is not that identity.
 
 ## Architecture
 
-`cases/` holds the experiments. Each case keeps its policy files next to the results those files produced. `assurance/replay.py` reads those files and does not rewrite them. `assurance/tracker.py` compares the loaded records and decides whether a saved result still applies. `assurance/test_replay.py` checks the saved cases. `assurance/test_validity.py` checks synthetic evidence. The tests do not require a running gateway.
+`cases/` holds the saved experiments. Each case keeps its policy files next to the results those files produced. `assurance/replay.py` reads those files and does not rewrite them. `assurance/tracker.py` compares the loaded historical records. `assurance/evidence.py` describes one new verification request and one collected execution, and decides whether that execution applies to the request. `assurance/collect.py` builds the execution record. `assurance/test_replay.py` checks the saved cases. `assurance/test_validity.py` checks synthetic historical evidence. `assurance/test_collect.py` checks snapshots and collected-evidence rules. The unit tests do not invoke `openshell-prover`.
 
 A value is `recorded` when the original verification or observation stored it. A value is `established` when replay or a later investigation supplies it. Established provenance is kept on the record. It is not relabeled as recorded provenance. Established provenance does not authorize formal reuse. Established provenance does not by itself confirm a historical mismatch.
 
 The applicability basis names the provenance the classifier compared. `recorded` means at least one recorded dependency was compared. `missing` means no recorded dependency was compared. `inferred` is used by the older sandbox-name join. That join does not assign an effective hash to evidence that did not record one.
+
+## Protected snapshots
+
+Collection is macOS-specific. It needs `chflags` and `UF_IMMUTABLE`. The collector reads a regular file without following a final symlink, writes a new file with `O_EXCL`, closes the writable descriptor, and sets the user-immutable flag. The prover copy is mode `0555` before the flag is set, so the kernel can execute it. The recorded prover digest is the SHA-256 of that copy. `argv[0]` is the copy.
+
+The file owner and root can clear the flag. Mode bits are not the protection. Python on this machine has no `fexecve`, so the kernel still executes a path. The directory flag is what stops another principal, who cannot clear the flag, from replacing that path after the hash. The collector user remains inside the trusted computing base. The copy does not include `/usr/lib/dyld` or the shared cache.
+
+`collection/filesystem-boundary/` is the earlier collection, made before the prover copy. `collection/prover-identity/within/` is the OpenShell 0.1.12 run that executed the protected copy. The prover binary itself is not stored in git. `evidence.json` stores its digest and paths.
+
+## Dependency comparison
+
+The host model id is `arcf-host-prover-v1`. A complete inventory contains each of these names once:
+
+| Name | Identity that can match |
+|---|---|
+| `child_environment` | `sha256:` plus the digest of the canonical child environment |
+| `dynamic_linker` | `sha256:` plus the digest of `/usr/lib/dyld` |
+| `direct_shared_libraries` | `sha256:` plus the digest of the sorted direct-library lines |
+| `sandbox_image` | `absent:sandbox_image:check-has-no-image-argument` |
+| `gateway_configuration` | `absent:gateway_configuration:check-has-no-gateway-argument` |
+
+The classifier compares those identity strings. Equal status labels are not a match. A different identity on both sides is `stale`. A missing name, an unknown status, a `known_not_captured` status, a duplicate, a conflict, or a malformed record is `unresolved`. Provenance outside `captured`, `reported_by_prover`, and `derived` is untrusted and is not a confirmed mismatch.
+
+Completeness requires the model id and the exact claim `complete-for-arcf-host-prover-v1` on the evidence and on the request, plus an inventory that satisfies the table. An empty inventory, a missing inventory, `true`, or any other claim does not authorize reuse. A matching inventory does not authorize reuse while coverage, assumptions, or another required field is missing.
+
+Names outside the table, including `transitive_dynamic_libraries` and `other_files_opened_by_the_prover`, stay unknown. The installed prover's direct libraries are shared-cache paths that do not open, so the real record is `incomplete`.
 
 ## Repository structure
 
@@ -40,10 +71,14 @@ The applicability basis names the provenance the classifier compared. `recorded`
 cases/filesystem-boundary/    path rules, prover output, and sandbox logs
 cases/provider-attachment/    provider attach and detach
 cases/network-boundary/       network rules and an open connection at detach
+collection/                   local prover runs and their evidence records
 assurance/replay.py           load cases/ into records
-assurance/tracker.py          compare records and classify applicability
+assurance/tracker.py          compare historical records and classify applicability
+assurance/evidence.py         request, evidence, and collected-evidence applicability
+assurance/collect.py          protected snapshots and one prover execution
 assurance/test_replay.py      checks against the saved cases
-assurance/test_validity.py    synthetic validity checks
+assurance/test_validity.py    synthetic historical checks
+assurance/test_collect.py     snapshot and dependency checks
 agent.md                      working rules for the next change
 ```
 
@@ -69,6 +104,8 @@ Malformed `recorded_fields` or `established_fields` metadata does not authorize 
 
 ## How to run
 
+Python 3 is enough for replay and the unit tests. Collection also needs macOS, `openshell-prover` on `PATH`, and `/usr/bin/otool`. This tree was exercised with Python 3.9.6 and OpenShell 0.1.12 on arm64.
+
 Replay the saved cases:
 
 ```sh
@@ -78,10 +115,16 @@ python3 -m assurance.replay
 Run the tests:
 
 ```sh
-python3 -m unittest assurance.test_replay assurance.test_validity
+python3 -m unittest assurance.test_replay assurance.test_validity assurance.test_collect -v
 ```
 
-Re-run the saved filesystem prover checks. This needs `openshell-prover` on the path. It does not start a sandbox.
+Collect one new check of `read/candidate-within.yaml` against `read/boundary.yaml`. The destination must not already exist. The command writes `evidence.json` and a protected `prover.snapshot`. The snapshot is gitignored.
+
+```sh
+python3 -m assurance.collect --destination collection/prover-identity/within
+```
+
+Re-run the saved filesystem prover checks. This needs `openshell-prover` on the path. It does not start a sandbox and it does not use the protected snapshot.
 
 ```sh
 cases/filesystem-boundary/run.sh
@@ -98,10 +141,14 @@ The provider and network experiments were run on OpenShell 0.1.12. This reposito
 - A check type is any non-empty string. The classifier does not look up a fixed set of check names.
 - One bad item in a provenance sequence drops the whole sequence. A recorded mismatch inside that mixed sequence is not reported as `stale`.
 - A same-line `Connection refused` together with a policy phrase is classified as `connect_failed`.
+- The collector user and root can clear `UF_IMMUTABLE`. The protected copy does not bind dyld or the shared cache.
+- A prover digest is the hash of the executed copy. It is not a publisher signature.
+- The real OpenShell record does not justify dependency completeness. `actual_coverage` and assumptions stay missing, so that record is not `reusable`.
+- Snapshot protection is the macOS user-immutable flag. This collector does not implement another operating system.
 
 ## Next milestone
 
-The next milestone is reliable live evidence collection. It is not started. Collection has to record the formal dependencies and the runtime identity at execution time. A digest recorded there still needs a defined authentication rule before it can be treated as proof that a known file or binary was measured.
+The next milestone is to establish run-specific coverage and prover-reported assumptions, and to identify the dyld shared cache without treating `coverage.domains` as the coverage of one run. It is not started. A container is not part of that step.
 
 ## What is here
 
@@ -175,7 +222,7 @@ Each comparison keeps its own results. `cases/filesystem-boundary/prover-version
 
 ```sh
 python3 -m assurance.replay
-python3 -m unittest assurance.test_replay assurance.test_validity
+python3 -m unittest assurance.test_replay assurance.test_validity assurance.test_collect -v
 ```
 
 A sample keeps the sandbox name, sandbox id, boundary policy, effective policy hash, stored revision, config revision, policy generation, and observation time when that file has them. A field the file does not contain stays missing. Policy generation is the generation in the hold logs. The `runtime-generation` annotation on a create record is a different identifier. A policy-get file has the sandbox name and not the sandbox id. A prover result names its boundary input and not the sandbox's effective hash. The recorded prover outcome stays that outcome. Applicability is a separate verdict: reusable, stale, or unresolved.

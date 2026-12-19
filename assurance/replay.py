@@ -344,7 +344,7 @@ def _snapshots_from_parts(sandbox, stage, parts):
 
 
 def _recorded_text(recorded, field, value, reason):
-    if isinstance(value, str) and value:
+    if isinstance(value, str) and value.strip() != "":
         recorded.add(field)
         return value
     return Missing(reason)
@@ -371,9 +371,13 @@ def _content_digest(root, source, relative):
 
 
 def _formal_check(sandbox, stage, relative, document, root):
-    inputs = document.get("inputs") or {}
+    inputs = document.get("inputs")
+    # A list, string, or number is not an input map. Treating it as one
+    # crashed ingestion on .get. Missing paths stay missing.
+    if not isinstance(inputs, dict):
+        inputs = {}
     result = document.get("result")
-    if not isinstance(result, str):
+    if not isinstance(result, str) or result.strip() == "":
         return None
     recorded = {"result"}
     candidate = inputs.get("candidate") if isinstance(inputs.get("candidate"), str) else ""
@@ -386,8 +390,11 @@ def _formal_check(sandbox, stage, relative, document, root):
     raw_coverage = document.get("coverage")
     domains = raw_coverage.get("domains") if isinstance(raw_coverage, dict) else None
     if isinstance(domains, list) and domains:
-        coverage = tuple(domains)
-        recorded.add("coverage")
+        if all(isinstance(domain, str) and domain.strip() != "" for domain in domains):
+            coverage = tuple(domains)
+            recorded.add("coverage")
+        else:
+            coverage = Missing("coverage is malformed")
     assumptions = Missing("no assumptions in this prover result")
     if "assumptions" in document and document.get("assumptions") is not None:
         raw_assumptions = document.get("assumptions")

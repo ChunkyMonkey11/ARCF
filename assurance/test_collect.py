@@ -1,0 +1,788 @@
+"""Synthetic checks for snapshot capture and collected-evidence applicability.
+
+These tests do not invoke openshell-prover. The real prover run is
+`python3 -m assurance.collect`.
+"""
+
+import hashlib
+import json
+import os
+import shutil
+import stat
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+from assurance.collect import (
+    SnapshotError,
+    capture_pair,
+    clear_user_immutable,
+    close_snapshots,
+    execute_captured,
+    interpret_prover_output,
+    snapshots_intact,
+    verify_held_snapshots,
+)
+from assurance.evidence import (
+    ABSENCE_IDENTITIES,
+    DEPENDENCY_COMPLETENESS_CLAIM,
+    PROVENANCE_CAPTURED,
+    PROVENANCE_DERIVED,
+    PROVENANCE_MISSING,
+    VERIFICATION_DEPENDENCY_MODEL,
+    Dependency,
+    VerificationEvidence,
+    VerificationRequest,
+    classify_request,
+    evidence_document,
+    evidence_from_document,
+)
+from assurance.replay import _formal_check
+from assurance.tracker import Missing, classify_formal
+from assurance.test_validity import _formal
+
+CANDIDATE = "11" * 32
+BOUNDARY = "22" * 32
+PROVER = "aa" * 32
+OTHER = "bb" * 32
+CANDIDATE_BYTES = b"version: 1\nfilesystem_policy:\n  read_only:\n    - /usr\n"
+BOUNDARY_BYTES = b"version: 1\nfilesystem_policy:\n  read_only:\n    - /usr\n    - /etc\n"
+
+
+class SnapshotTests(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(tempfile.mkdtemp(prefix="arcf-collect-"))
+        self.candidate = self.root / "candidate.yaml"
+        self.boundary = self.root / "boundary.yaml"
+        self.candidate.write_bytes(CANDIDATE_BYTES)
+        self.boundary.write_bytes(BOUNDARY_BYTES)
+
+    def tearDown(self):
+        clear_user_immutable(self.root)
+        shutil.rmtree(self.root)
+
+    def test_snapshot_digest_matches_the_captured_bytes(self):
+        """Fails if the recorded digest is not the SHA-256 of the captured bytes."""
+        pair = capture_pair(self.candidate, self.boundary, self.root / "snapshots")
+        try:
+            inspection = verify_held_snapshots(pair)
+        finally:
+            close_snapshots(pair)
+        self.assertEqual(pair.candidate.digest, hashlib.sha256(CANDIDATE_BYTES).hexdigest())
+        self.assertEqual(pair.boundary.digest, hashlib.sha256(BOUNDARY_BYTES).hexdigest())
+        self.assertNotEqual(pair.candidate.digest, pair.boundary.digest)
+        self.assertEqual(inspection["candidate"]["fd_digest"], pair.candidate.digest)
+        self.assertEqual(inspection["boundary"]["fd_digest"], pair.boundary.digest)
+        self.assertEqual(Path(pair.candidate.snapshot_path).read_bytes(), CANDIDATE_BYTES)
+        self.assertEqual(Path(pair.boundary.snapshot_path).read_bytes(), BOUNDARY_BYTES)
+        self.assertTrue(snapshots_intact(inspection))
+
+    def test_original_mutation_after_snapshot_leaves_snapshot_bytes(self):
+        """Fails if a later write to the source file changes the snapshot."""
+        pair = capture_pair(self.candidate, self.boundary, self.root / "snapshots")
+        try:
+            self.candidate.write_bytes(CANDIDATE_BYTES + b"\n# mutated\n")
+            inspection = verify_held_snapshots(pair)
+        finally:
+            close_snapshots(pair)
+        self.assertEqual(inspection["candidate"]["fd_digest"], hashlib.sha256(CANDIDATE_BYTES).hexdigest())
+        self.assertNotEqual(
+            hashlib.sha256(self.candidate.read_bytes()).hexdigest(),
+            inspection["candidate"]["fd_digest"],
+        )
+        self.assertEqual(inspection["boundary"]["fd_digest"], hashlib.sha256(BOUNDARY_BYTES).hexdigest())
+        self.assertTrue(inspection["candidate"]["matches_captured_bytes"])
+
+    def test_immutable_snapshot_rejects_write_replace_and_chmod(self):
+        """Fails if a process that does not clear UF_IMMUTABLE can change the snapshot."""
+        pair = capture_pair(self.candidate, self.boundary, self.root / "snapshots")
+        try:
+            with self.assertRaises(PermissionError):
+                os.chmod(pair.candidate.snapshot_path, 0o600)
+            with self.assertRaises(PermissionError):
+                with open(pair.candidate.snapshot_path, "ab") as handle:
+                    handle.write(b"x")
+            with self.assertRaises(PermissionError):
+                os.unlink(pair.candidate.snapshot_path)
+            directory_fd = os.open(pair.directory, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                with self.assertRaises(PermissionError):
+                    os.open(
+                        "other.snapshot",
+                        os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                        0o600,
+                        dir_fd=directory_fd,
+                    )
+            finally:
+                os.close(directory_fd)
+            inspection = verify_held_snapshots(pair)
+        finally:
+            close_snapshots(pair)
+        self.assertTrue(snapshots_intact(inspection))
+
+    def test_mode_0400_without_the_flag_does_not_stop_the_owner(self):
+        """Fails if mode 0400 is treated as protection against the file owner."""
+        path = self.root / "plain.yaml"
+        file_fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o400)
+        os.write(file_fd, b"abc")
+        os.close(file_fd)
+        os.chmod(path, 0o600)
+        with open(path, "ab") as handle:
+            handle.write(b"d")
+        self.assertEqual(path.read_bytes(), b"abcd")
+
+    def test_content_change_and_inode_replacement_fail_integrity(self):
+        """Fails if restored or replaced snapshot bytes still count as intact."""
+        pair = capture_pair(self.candidate, self.boundary, self.root / "snapshots")
+        try:
+            os.chflags(pair.candidate.snapshot_path, 0)
+            os.chmod(pair.candidate.snapshot_path, 0o600)
+            with open(pair.candidate.snapshot_path, "r+b") as handle:
+                handle.write(b"changed-snapshot")
+            changed = verify_held_snapshots(pair)
+            self.assertFalse(changed["candidate"]["matches_captured_bytes"])
+            self.assertFalse(snapshots_intact(changed))
+            os.chflags(pair.directory, 0)
+            os.chflags(pair.boundary.snapshot_path, 0)
+            os.unlink(pair.boundary.snapshot_path)
+            replacement = os.open(
+                pair.boundary.snapshot_path,
+                os.O_CREAT | os.O_EXCL | os.O_WRONLY,
+                0o400,
+            )
+            os.write(replacement, BOUNDARY_BYTES)
+            os.close(replacement)
+            replaced = verify_held_snapshots(pair)
+        finally:
+            close_snapshots(pair)
+        self.assertEqual(Path(pair.boundary.snapshot_path).read_bytes(), BOUNDARY_BYTES)
+        self.assertFalse(replaced["boundary"]["path_inode_matches_held_descriptor"])
+        self.assertEqual(replaced["boundary"]["fd_digest"], hashlib.sha256(BOUNDARY_BYTES).hexdigest())
+        self.assertFalse(snapshots_intact(replaced))
+
+    def test_symlink_policy_is_refused(self):
+        """Fails if a symlink is followed and snapshotted as the policy."""
+        target = self.root / "target.yaml"
+        target.write_bytes(b"followed\n")
+        link = self.root / "candidate-link.yaml"
+        link.symlink_to(target)
+        with self.assertRaises(SnapshotError):
+            capture_pair(link, self.boundary, self.root / "snapshots")
+        self.assertFalse((self.root / "snapshots").exists())
+
+    def test_replacing_the_original_executable_leaves_the_protected_copy(self):
+        """Fails if a later replacement of the source executable changes the executed bytes."""
+        original = b"#!/bin/sh\nprintf 'snapshot-copy\\n'\n"
+        source = self.root / "tool.sh"
+        source.write_bytes(original)
+        os.chmod(source, 0o755)
+        pair = capture_pair(
+            self.candidate,
+            self.boundary,
+            self.root / "snapshots",
+            prover_source=source,
+        )
+        try:
+            source.write_bytes(b"#!/bin/sh\nprintf 'replaced-original\\n'\n")
+            os.chmod(source, 0o755)
+            completed = subprocess.run(
+                [pair.prover.snapshot_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+            inspection = verify_held_snapshots(pair)
+        finally:
+            close_snapshots(pair)
+        self.assertEqual(completed.returncode, 0)
+        self.assertEqual(completed.stdout, b"snapshot-copy\n")
+        self.assertEqual(pair.prover.digest, hashlib.sha256(original).hexdigest())
+        self.assertNotEqual(pair.prover.snapshot_path, str(source.resolve()))
+        self.assertEqual(pair.prover.source_path, str(source.resolve()))
+        self.assertTrue(pair.prover.snapshot_path.endswith("prover.snapshot"))
+        self.assertTrue(inspection["prover"]["user_immutable"])
+        self.assertTrue(inspection["prover"]["matches_captured_bytes"])
+        self.assertEqual(inspection["prover"]["fd_digest"], pair.prover.digest)
+        self.assertTrue(snapshots_intact(inspection))
+        self.assertNotEqual(hashlib.sha256(source.read_bytes()).hexdigest(), pair.prover.digest)
+
+    def test_symlink_prover_is_refused(self):
+        """Fails if a symlink is followed and snapshotted as the prover."""
+        source = self.root / "tool.sh"
+        source.write_bytes(b"#!/bin/sh\nprintf 'followed\\n'\n")
+        os.chmod(source, 0o755)
+        link = self.root / "tool-link.sh"
+        link.symlink_to(source)
+        with self.assertRaises(SnapshotError):
+            capture_pair(self.candidate, self.boundary, self.root / "snapshots", prover_source=link)
+        self.assertFalse((self.root / "snapshots").exists())
+
+    def test_missing_prover_snapshot_is_not_executed(self):
+        """Fails if collection runs the original executable when no protected copy exists."""
+        pair = capture_pair(self.candidate, self.boundary, self.root / "snapshots")
+        marker = self.root / "ran-original"
+        source = self.root / "original.sh"
+        source.write_text("#!/bin/sh\ntouch '%s'\n" % marker, encoding="utf-8")
+        os.chmod(source, 0o755)
+        try:
+            with self.assertRaises(SnapshotError):
+                execute_captured(
+                    pair,
+                    self.root / "destination",
+                    {
+                        "name": "original",
+                        "discovered_path": str(source),
+                        "resolved_path": str(source.resolve()),
+                        "inode": None,
+                        "device": None,
+                    },
+                )
+        finally:
+            close_snapshots(pair)
+        self.assertFalse(marker.exists())
+        self.assertIsNone(pair.prover)
+
+
+class CollectedApplicabilityTests(unittest.TestCase):
+    def test_matching_complete_dependencies_are_reusable(self):
+        """Fails if a complete in-process record cannot apply to a request with no outcome."""
+        request = _request()
+        self.assertNotIn("outcome", VerificationRequest.__dataclass_fields__)
+        verdict = classify_request(_evidence(), request)
+        self.assertEqual(verdict.status, "reusable")
+        self.assertEqual(verdict.outcome, "within_boundary")
+        self.assertEqual(verdict.basis, "recorded")
+        self.assertEqual(verdict.reason, "recorded formal inputs match")
+
+    def test_changed_candidate_boundary_prover_and_timeout_are_stale(self):
+        """Fails if a changed captured dependency is not stale."""
+        cases = (
+            ("candidate content", {"candidate_digest": OTHER}),
+            ("boundary content", {"boundary_digest": OTHER}),
+            ("prover identity", {"prover_digest": OTHER}),
+            ("verification configuration", {"timeout": "5s"}),
+        )
+        for label, request_change in cases:
+            with self.subTest(label=label):
+                verdict = classify_request(_evidence(), _request(**request_change))
+                self.assertEqual(verdict.status, "stale")
+                self.assertEqual(verdict.outcome, "within_boundary")
+                self.assertIn(label, verdict.reason)
+                self.assertNotEqual(verdict.status, "reusable")
+
+    def test_missing_assumptions_coverage_and_dependencies_are_unresolved(self):
+        """Fails if a missing assumption, coverage, or dependency becomes reuse or a mismatch."""
+        missing_assumptions = classify_request(
+            _evidence(assumptions=None, provenance={"assumptions": "missing"}),
+            _request(assumptions=None),
+        )
+        self.assertEqual(missing_assumptions.status, "unresolved")
+        self.assertIn("assumptions", missing_assumptions.reason)
+        self.assertNotIn("confirmed mismatch", missing_assumptions.reason)
+        missing_coverage = classify_request(
+            _evidence(
+                actual_coverage=None,
+                reported_coverage=("filesystem", "network_l4", "network_rest", "process", "landlock"),
+                provenance={"actual_coverage": "missing", "reported_coverage": "reported_by_prover"},
+            ),
+            _request(required_coverage=("filesystem",)),
+        )
+        self.assertEqual(missing_coverage.status, "unresolved")
+        self.assertIn("required coverage", missing_coverage.reason)
+        self.assertNotEqual(missing_coverage.status, "reusable")
+        unknown = classify_request(
+            _evidence(
+                dependencies=(
+                    Dependency("transitive_dynamic_libraries", "unknown", "not traced during the run"),
+                )
+            ),
+            _request(),
+        )
+        self.assertEqual(unknown.status, "unresolved")
+        self.assertIn("unknown dependencies", unknown.reason)
+        self.assertNotEqual(unknown.status, "reusable")
+
+    def test_missing_and_retrospective_provenance_are_unresolved(self):
+        """Fails if a retrospective digest or a missing field authorizes reuse or staleness."""
+        retrospective = classify_request(
+            _evidence(
+                candidate_digest=OTHER,
+                provenance={"candidate_digest": "retrospective"},
+            ),
+            _request(),
+        )
+        self.assertEqual(retrospective.status, "unresolved")
+        self.assertIn("candidate content", retrospective.reason)
+        self.assertNotIn("confirmed mismatch", retrospective.reason)
+        self.assertNotEqual(retrospective.status, "stale")
+        missing_digest = classify_request(
+            _evidence(candidate_digest=None),
+            _request(candidate_digest=None),
+        )
+        self.assertEqual(missing_digest.status, "unresolved")
+        self.assertNotIn("confirmed mismatch", missing_digest.reason)
+        unsupported_schema = classify_request(_evidence(schema_version=99), _request())
+        self.assertEqual(unsupported_schema.status, "unresolved")
+        self.assertIn("schema", unsupported_schema.reason)
+
+    def test_untrusted_document_with_sha256_strings_is_not_reusable(self):
+        """Fails if a well-formed saved document is trusted because its digests look valid."""
+        document = evidence_document(_evidence())
+        document["trusted_local"] = True
+        loaded = evidence_from_document(document)
+        self.assertFalse(loaded.trusted_local)
+        matching = classify_request(loaded, _request())
+        self.assertEqual(matching.status, "unresolved")
+        self.assertEqual(matching.reason, "evidence authenticity is not established")
+        self.assertNotEqual(matching.status, "reusable")
+        differing = classify_request(loaded, _request(candidate_digest=OTHER))
+        self.assertEqual(differing.status, "unresolved")
+        self.assertNotIn("confirmed mismatch", differing.reason)
+        self.assertNotEqual(differing.status, "stale")
+
+    def test_whitespace_only_check_and_coverage_are_unresolved(self):
+        """Fails if a whitespace-only check type or coverage entry compares as present."""
+        check = classify_request(_evidence(), _request(check_type="   "))
+        self.assertEqual(check.status, "unresolved")
+        self.assertIn("check type", check.reason)
+        self.assertNotIn("confirmed mismatch", check.reason)
+        coverage = classify_request(
+            _evidence(actual_coverage=("filesystem", "  ")),
+            _request(required_coverage=("filesystem", "  ")),
+        )
+        self.assertEqual(coverage.status, "unresolved")
+        self.assertIn("required coverage", coverage.reason)
+        self.assertNotIn("confirmed mismatch", coverage.reason)
+        historical_check = classify_formal(
+            _formal("evidence.json", check_type="   "),
+            _formal("question.json", check_type="   "),
+        )
+        self.assertEqual(historical_check.status, "unresolved")
+        self.assertNotEqual(historical_check.status, "reusable")
+        self.assertNotIn("confirmed mismatch", historical_check.reason)
+        historical_coverage = classify_formal(
+            _formal("evidence.json", coverage=("filesystem", " ")),
+            _formal("question.json", coverage=("filesystem", " ")),
+        )
+        self.assertEqual(historical_coverage.status, "unresolved")
+        self.assertNotEqual(historical_coverage.status, "reusable")
+        self.assertNotIn("confirmed mismatch", historical_coverage.reason)
+
+    def test_prover_execution_failure_is_not_success(self):
+        """Fails if a prover that did not start becomes a passing verification."""
+        verdict = classify_request(
+            _evidence(execution_status="failed_to_start", exit_code=None, parsed_outcome=None),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "prover execution failed")
+        self.assertNotEqual(verdict.outcome, "within_boundary")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_invalid_prover_output_is_not_success(self):
+        """Fails if non-JSON prover output becomes a verification outcome."""
+        interpreted = interpret_prover_output(b"not-json", b"", 0)
+        self.assertIn("stdout is not JSON", interpreted["parse_errors"])
+        self.assertIsNone(interpreted["parsed_outcome"])
+        verdict = classify_request(
+            _evidence(
+                parse_errors=interpreted["parse_errors"],
+                parsed_outcome=None,
+                stdout="not-json",
+                exit_code=0,
+            ),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "prover output could not be parsed")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_exit_zero_with_nonpassing_outcome_is_not_success(self):
+        """Fails if exit 0 turns an error or exceeds_boundary result into within_boundary."""
+        error_output = interpret_prover_output(
+            json.dumps(
+                {
+                    "result": "error",
+                    "exit_code": 0,
+                    "check": "boundary",
+                    "coverage": None,
+                }
+            ).encode("utf-8"),
+            b"",
+            0,
+        )
+        self.assertEqual(error_output["parse_errors"], ())
+        self.assertEqual(error_output["parsed_outcome"], "error")
+        error = classify_request(
+            _evidence(parsed_outcome="error", exit_code=0),
+            _request(),
+        )
+        self.assertEqual(error.outcome, "error")
+        self.assertEqual(error.status, "unresolved")
+        self.assertNotEqual(error.status, "reusable")
+        exceeds_output = interpret_prover_output(
+            json.dumps(
+                {
+                    "result": "exceeds_boundary",
+                    "exit_code": 0,
+                    "check": "boundary",
+                    "coverage": None,
+                }
+            ).encode("utf-8"),
+            b"",
+            0,
+        )
+        self.assertEqual(exceeds_output["parsed_outcome"], "exceeds_boundary")
+        exceeds = classify_request(
+            _evidence(parsed_outcome="exceeds_boundary", exit_code=0),
+            _request(),
+        )
+        self.assertEqual(exceeds.outcome, "exceeds_boundary")
+        self.assertNotEqual(exceeds.outcome, "within_boundary")
+        self.assertIn("not authorization", exceeds.reason)
+        self.assertNotEqual(exceeds.status, "within_boundary")
+
+    def test_malformed_evidence_does_not_crash_or_authorize_reuse(self):
+        """Fails if a non-evidence object crashes classify_request or becomes reusable."""
+        from types import SimpleNamespace
+
+        cases = [
+            None,
+            {"parsed_outcome": "within_boundary"},
+            object(),
+            "evidence",
+            SimpleNamespace(parsed_outcome="within_boundary", schema_version=1),
+        ]
+        for case in cases:
+            try:
+                verdict = classify_request(case, _request())
+            except (AttributeError, TypeError, ValueError) as error:
+                self.fail(f"classify_request raised {error!r} for {type(case).__name__}")
+            self.assertEqual(verdict.status, "unresolved")
+            self.assertNotEqual(verdict.status, "reusable")
+            self.assertEqual(verdict.reason, "evidence record is not a collected execution")
+            self.assertEqual(verdict.outcome, "")
+
+    def test_malformed_formal_document_does_not_crash_ingestion(self):
+        """Fails if a formal document with a non-map inputs field raises during ingestion."""
+        document = {
+            "schema_version": 1,
+            "result": "within_boundary",
+            "check": "   ",
+            "inputs": ["candidate.yaml", "boundary.yaml"],
+            "coverage": "filesystem",
+            "assumptions": {"present": 1},
+        }
+        try:
+            check = _formal_check(Missing("no sandbox"), "synthetic", "bad.json", document, None)
+        except (AttributeError, TypeError, ValueError) as error:
+            self.fail(f"ingestion raised {error!r}")
+        self.assertIsNotNone(check)
+        self.assertNotIn("check_type", check.recorded_fields)
+        self.assertNotIn("coverage", check.recorded_fields)
+        try:
+            verdict = classify_formal(check, check)
+        except (AttributeError, TypeError, ValueError) as error:
+            self.fail(f"classifier raised {error!r}")
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_empty_dependency_inventory_is_unresolved(self):
+        """Fails if an empty inventory or a bare completeness flag authorizes reuse."""
+        for evidence_deps, request_deps, claim in (
+            ((), (), True),
+            (None, None, True),
+            ((), (), DEPENDENCY_COMPLETENESS_CLAIM),
+            (None, None, "complete"),
+        ):
+            with self.subTest(claim=claim, evidence_deps=evidence_deps):
+                verdict = classify_request(
+                    _evidence(dependencies=evidence_deps, dependency_completeness=claim),
+                    _request(dependencies=request_deps, dependency_completeness=claim),
+                )
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertNotEqual(verdict.status, "reusable")
+                self.assertNotEqual(verdict.status, "stale")
+                self.assertTrue(
+                    "missing dependency inventory" in verdict.reason
+                    or "malformed dependencies" in verdict.reason
+                    or "dependency completeness" in verdict.reason
+                )
+
+    def test_missing_required_dependency_is_unresolved(self):
+        """Fails if a model role can be omitted and the rest still authorize reuse."""
+        kept = tuple(item for item in _complete_dependencies() if item.name != "dynamic_linker")
+        verdict = classify_request(_evidence(dependencies=kept), _request())
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("missing dependencies", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "stale")
+
+    def test_same_status_with_different_identity_is_stale(self):
+        """Fails if two captured dependencies match on the status word alone."""
+        changed = _complete_dependencies(env=OTHER)
+        verdict = classify_request(_evidence(), _request(dependencies=changed))
+        self.assertEqual(verdict.status, "stale")
+        self.assertIn("dependency child_environment", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "unresolved")
+
+    def test_matching_dependencies_do_not_authorize_reuse_alone(self):
+        """Fails if a matching dependency inventory hides a missing assumption."""
+        verdict = classify_request(
+            _evidence(assumptions=None, provenance={"assumptions": "missing"}),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("assumptions", verdict.reason)
+        self.assertNotIn("dependency child_environment", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_duplicate_and_conflicting_dependencies_are_unresolved(self):
+        """Fails if a repeated or conflicting dependency record is treated as one identity."""
+        complete = _complete_dependencies()
+        duplicate = complete + (complete[0],)
+        conflict = complete + (
+            Dependency(
+                "child_environment",
+                "captured",
+                "other",
+                OTHER,
+                "sha256:" + OTHER,
+                PROVENANCE_CAPTURED,
+            ),
+        )
+        duplicated = classify_request(_evidence(dependencies=duplicate), _request())
+        self.assertEqual(duplicated.status, "unresolved")
+        self.assertIn("duplicate dependencies", duplicated.reason)
+        self.assertNotEqual(duplicated.status, "reusable")
+        conflicting = classify_request(_evidence(dependencies=conflict), _request())
+        self.assertEqual(conflicting.status, "unresolved")
+        self.assertIn("conflicting dependencies", conflicting.reason)
+        self.assertNotIn("confirmed mismatch", conflicting.reason)
+        self.assertNotEqual(conflicting.status, "stale")
+
+    def test_malformed_requests_and_dependencies_do_not_crash(self):
+        """Fails if a bad request or dependency record raises or becomes reusable."""
+        cases = [
+            (_evidence(), None),
+            (_evidence(), {"candidate_digest": CANDIDATE}),
+            (_evidence(), "request"),
+            (_evidence(dependencies="not-a-tuple"), _request()),
+            (_evidence(dependencies=("not-a-dependency",)), _request()),
+            (_evidence(), _request(dependencies=["not-a-tuple"])),
+            (_evidence(), _request(dependencies=("not-a-dependency",))),
+            (
+                _evidence(
+                    dependencies=(
+                        Dependency(
+                            "child_environment",
+                            "captured",
+                            "disagreement",
+                            CANDIDATE,
+                            "sha256:" + OTHER,
+                            PROVENANCE_CAPTURED,
+                        ),
+                    )
+                ),
+                _request(),
+            ),
+        ]
+        for evidence, request in cases:
+            try:
+                verdict = classify_request(evidence, request)
+            except (AttributeError, TypeError, ValueError, KeyError) as error:
+                self.fail(f"classify_request raised {error!r}")
+            self.assertEqual(verdict.status, "unresolved")
+            self.assertNotEqual(verdict.status, "reusable")
+
+    def test_untrusted_completeness_claim_is_unresolved(self):
+        """Fails if a completeness string in an untrusted document or record authorizes reuse."""
+        document = evidence_document(_evidence())
+        document["trusted_local"] = True
+        document["configuration"]["dependency_completeness"] = DEPENDENCY_COMPLETENESS_CLAIM
+        loaded = evidence_from_document(document)
+        self.assertFalse(loaded.trusted_local)
+        loaded_verdict = classify_request(loaded, _request())
+        self.assertEqual(loaded_verdict.status, "unresolved")
+        self.assertEqual(loaded_verdict.reason, "evidence authenticity is not established")
+        self.assertNotEqual(loaded_verdict.status, "reusable")
+        retrospective = tuple(
+            Dependency(
+                item.name,
+                item.status,
+                item.detail,
+                item.digest,
+                item.identity,
+                "retrospective",
+            )
+            for item in _complete_dependencies()
+        )
+        changed = _complete_dependencies(env=OTHER)
+        verdict = classify_request(
+            _evidence(
+                dependencies=retrospective,
+                dependency_completeness=DEPENDENCY_COMPLETENESS_CLAIM,
+                provenance={
+                    "dependency:" + item.name: "retrospective" for item in retrospective
+                },
+            ),
+            _request(dependencies=changed),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("untrusted dependency evidence", verdict.reason)
+        self.assertNotIn("confirmed mismatch", verdict.reason)
+        self.assertNotEqual(verdict.status, "stale")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_unknown_dependency_is_unresolved(self):
+        """Fails if an unknown name or unknown status becomes a match."""
+        extra = _complete_dependencies() + (
+            Dependency("custom_solver", "captured", "not in the model", PROVER, "sha256:" + PROVER, PROVENANCE_CAPTURED),
+        )
+        unknown_name = classify_request(_evidence(dependencies=extra), _request())
+        self.assertEqual(unknown_name.status, "unresolved")
+        self.assertIn("unknown dependencies", unknown_name.reason)
+        self.assertNotEqual(unknown_name.status, "reusable")
+        unknown_status = classify_request(
+            _evidence(
+                dependencies=(
+                    Dependency(
+                        "transitive_dynamic_libraries",
+                        "unknown",
+                        "not traced during the run",
+                        None,
+                        None,
+                        PROVENANCE_MISSING,
+                    ),
+                )
+            ),
+            _request(),
+        )
+        self.assertEqual(unknown_status.status, "unresolved")
+        self.assertIn("unknown dependencies", unknown_status.reason)
+        self.assertNotEqual(unknown_status.status, "stale")
+
+
+def _request(**overrides):
+    values = {
+        "candidate_digest": CANDIDATE,
+        "boundary_digest": BOUNDARY,
+        "prover_digest": PROVER,
+        "check_type": "boundary",
+        "timeout": "10s",
+        "required_coverage": ("filesystem",),
+        "assumptions": ("recorded-assumption",),
+        "dependencies": _complete_dependencies(),
+        "dependency_model": VERIFICATION_DEPENDENCY_MODEL,
+        "dependency_completeness": DEPENDENCY_COMPLETENESS_CLAIM,
+        "source": "request",
+    }
+    values.update(overrides)
+    return VerificationRequest(**values)
+
+
+def _complete_dependencies(env=None, linker=None, libraries=None):
+    """Synthetic inventory that satisfies the host model. It is not a real prover run."""
+
+    env = env or ("c1" * 32)
+    linker = linker or ("c2" * 32)
+    libraries = libraries or ("c3" * 32)
+    return (
+        Dependency("child_environment", "captured", "synthetic", env, "sha256:" + env, PROVENANCE_CAPTURED),
+        Dependency("dynamic_linker", "captured", "synthetic", linker, "sha256:" + linker, PROVENANCE_CAPTURED),
+        Dependency(
+            "direct_shared_libraries",
+            "captured",
+            "synthetic",
+            libraries,
+            "sha256:" + libraries,
+            PROVENANCE_CAPTURED,
+        ),
+        Dependency(
+            "sandbox_image",
+            "not_used_by_this_prover",
+            "synthetic",
+            None,
+            ABSENCE_IDENTITIES["sandbox_image"],
+            PROVENANCE_DERIVED,
+        ),
+        Dependency(
+            "gateway_configuration",
+            "not_used_by_this_prover",
+            "synthetic",
+            None,
+            ABSENCE_IDENTITIES["gateway_configuration"],
+            PROVENANCE_DERIVED,
+        ),
+    )
+
+
+def _evidence(**overrides):
+    dependencies = overrides.get("dependencies", _complete_dependencies())
+    provenance = {
+        "candidate_digest": "captured",
+        "boundary_digest": "captured",
+        "prover_digest": "captured",
+        "actual_check_type": "reported_by_prover",
+        "timeout": "captured",
+        "actual_coverage": "reported_by_prover",
+        "assumptions": "reported_by_prover",
+        "parsed_outcome": "reported_by_prover",
+    }
+    if isinstance(dependencies, tuple):
+        for item in dependencies:
+            if isinstance(item, Dependency) and isinstance(item.name, str) and item.provenance:
+                provenance["dependency:" + item.name] = item.provenance
+    provenance.update(overrides.pop("provenance", {}))
+    values = {
+        "schema_version": 1,
+        "execution_id": "synthetic",
+        "collector_version": "1",
+        "source_commit": "synthetic",
+        "source_commit_contains_collector": False,
+        "started_at": "2026-01-01T00:00:00+00:00",
+        "completed_at": "2026-01-01T00:00:01+00:00",
+        "monotonic_elapsed_seconds": 0.0,
+        "digest_algorithm": "sha256",
+        "candidate_digest": CANDIDATE,
+        "boundary_digest": BOUNDARY,
+        "candidate_snapshot": "candidate.snapshot",
+        "boundary_snapshot": "boundary.snapshot",
+        "source_candidate_path": "candidate.yaml",
+        "source_boundary_path": "boundary.yaml",
+        "prover_name": "openshell-prover",
+        "prover_version": "0.1.12",
+        "prover_discovered_path": "openshell-prover",
+        "prover_resolved_path": "/opt/homebrew/Cellar/openshell/0.1.12/bin/openshell-prover",
+        "prover_snapshot": "snapshots/prover.snapshot",
+        "prover_digest": PROVER,
+        "argv": ("openshell-prover", "check", "candidate.snapshot", "--boundary", "boundary.snapshot"),
+        "requested_check_type": "boundary",
+        "actual_check_type": "boundary",
+        "timeout": "10s",
+        "reported_coverage": ("filesystem", "network_l4", "network_rest", "process", "landlock"),
+        "actual_coverage": ("filesystem",),
+        "assumptions": ("recorded-assumption",),
+        "dependencies": _complete_dependencies(),
+        "dependency_model": VERIFICATION_DEPENDENCY_MODEL,
+        "dependency_completeness": DEPENDENCY_COMPLETENESS_CLAIM,
+        "stdout": "",
+        "stderr": "",
+        "exit_code": 0,
+        "parsed_outcome": "within_boundary",
+        "execution_status": "completed",
+        "parse_errors": (),
+        "prover_document": None,
+        "provenance": provenance,
+        "integrity_ok": True,
+        "integrity": {},
+        "environment": {},
+        "input_selection": {},
+        "source": "synthetic-evidence.json",
+        "_in_process_trust": True,
+    }
+    values.update(overrides)
+    values["provenance"] = provenance
+    return VerificationEvidence(**values)

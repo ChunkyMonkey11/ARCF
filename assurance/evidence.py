@@ -1,0 +1,809 @@
+"""Verification requests and execution-bound evidence.
+
+A request describes work that has not been run. Evidence describes one
+collector execution. Historical replay still compares two saved records
+through classify_formal, which requires an outcome on both. This module
+answers whether one collected execution applies to a new request.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from dataclasses import dataclass, field
+
+from assurance.tracker import Applicability, Missing, _assumption_value, _coverage_value
+
+EVIDENCE_SCHEMA_VERSION = 1
+COLLECTOR_VERSION = "2"
+DIGEST_ALGORITHM = "sha256"
+
+PROVENANCE_CAPTURED = "captured"
+PROVENANCE_REPORTED = "reported_by_prover"
+PROVENANCE_DERIVED = "derived"
+PROVENANCE_REQUEST = "request_parameter"
+PROVENANCE_RETROSPECTIVE = "retrospective"
+PROVENANCE_MISSING = "missing"
+
+# Values the collector measured or the prover reported during the run.
+# A request parameter and a later reconstruction are not execution-bound.
+EXECUTION_BOUND = {
+    PROVENANCE_CAPTURED,
+    PROVENANCE_REPORTED,
+    PROVENANCE_DERIVED,
+}
+
+COMPLETED_VERDICTS = {"within_boundary", "exceeds_boundary"}
+UNSUCCESSFUL_VERDICTS = {"error", "unsupported", "inconclusive"}
+
+# Statuses that do not identify a dependency. A matching status word is not an identity.
+UNRESOLVED_DEPENDENCY_STATUS = {"known_not_captured", "identified"}
+UNKNOWN_DEPENDENCY_STATUS = {"unknown"}
+
+# Closed set of environment dependencies this milestone can justify.
+# The prover executable, the policies, the check, the timeout, the coverage,
+# and the assumptions are compared as their own fields. They are not this set.
+# transitive libraries and files the prover may open are outside the set.
+# Recording one of those names does not make it complete.
+VERIFICATION_DEPENDENCY_MODEL = "arcf-host-prover-v1"
+DEPENDENCY_COMPLETENESS_CLAIM = "complete-for-arcf-host-prover-v1"
+DEPENDENCY_MODEL_ROLES = (
+    ("child_environment", "digest"),
+    ("dynamic_linker", "digest"),
+    ("direct_shared_libraries", "digest"),
+    ("sandbox_image", "absence"),
+    ("gateway_configuration", "absence"),
+)
+ABSENCE_IDENTITIES = {
+    "sandbox_image": "absent:sandbox_image:check-has-no-image-argument",
+    "gateway_configuration": "absent:gateway_configuration:check-has-no-gateway-argument",
+}
+_MODEL_ROLE = {name: kind for name, kind in DEPENDENCY_MODEL_ROLES}
+
+_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+
+
+@dataclass(frozen=True)
+class VerificationRequest:
+    """What should be verified. It has no verification outcome."""
+
+    candidate_digest: object = None
+    boundary_digest: object = None
+    prover_digest: object = None
+    check_type: object = None
+    timeout: object = None
+    required_coverage: object = None
+    assumptions: object = None
+    digest_algorithm: str = DIGEST_ALGORITHM
+    dependencies: object = None
+    dependency_model: object = None
+    dependency_completeness: object = None
+    source: str = ""
+
+
+@dataclass(frozen=True)
+class Dependency:
+    """One environment fact and how far the collector got with it.
+
+    status is not the identity. identity is a sha256 digest token or a
+    model absence token. provenance says whether this run established it.
+    """
+
+    name: str
+    status: str
+    detail: str
+    digest: str | None = None
+    identity: str | None = None
+    provenance: str | None = None
+
+
+@dataclass
+class VerificationEvidence:
+    """One prover execution and the provenance of each stored fact."""
+
+    schema_version: int
+    execution_id: str
+    collector_version: str
+    source_commit: str
+    source_commit_contains_collector: bool
+    started_at: str
+    completed_at: str
+    monotonic_elapsed_seconds: object
+    digest_algorithm: str
+    candidate_digest: object
+    boundary_digest: object
+    candidate_snapshot: str
+    boundary_snapshot: str
+    source_candidate_path: str
+    source_boundary_path: str
+    prover_name: object
+    prover_version: object
+    prover_discovered_path: object
+    prover_resolved_path: object
+    prover_snapshot: str
+    prover_digest: object
+    argv: tuple
+    requested_check_type: object
+    actual_check_type: object
+    timeout: object
+    reported_coverage: object
+    actual_coverage: object
+    assumptions: object
+    dependencies: tuple
+    dependency_model: str
+    dependency_completeness: object
+    stdout: str
+    stderr: str
+    exit_code: object
+    parsed_outcome: object
+    execution_status: str
+    parse_errors: tuple
+    prover_document: object
+    provenance: dict
+    integrity_ok: bool
+    integrity: dict
+    environment: dict
+    input_selection: dict
+    source: str = ""
+    # Set only by this process. evidence_document does not preserve it,
+    # and load_evidence does not read it back.
+    _in_process_trust: bool = field(default=False, repr=False)
+
+    @property
+    def trusted_local(self):
+        return bool(self._in_process_trust)
+
+
+def evidence_document(evidence):
+    """JSON-ready record. The in-process trust flag is not a field."""
+
+    def dependency_row(item):
+        return {
+            "name": item.name,
+            "status": item.status,
+            "detail": item.detail,
+            "digest": item.digest,
+            "identity": item.identity,
+            "provenance": item.provenance,
+        }
+
+    return {
+        "evidence_schema_version": evidence.schema_version,
+        "execution": {
+            "id": evidence.execution_id,
+            "collector_version": evidence.collector_version,
+            "source_commit": evidence.source_commit,
+            "source_commit_contains_collector": evidence.source_commit_contains_collector,
+            "started_at": evidence.started_at,
+            "completed_at": evidence.completed_at,
+            "monotonic_elapsed_seconds": evidence.monotonic_elapsed_seconds,
+        },
+        "inputs": {
+            "digest_algorithm": evidence.digest_algorithm,
+            "candidate": {
+                "digest": evidence.candidate_digest,
+                "snapshot_path": evidence.candidate_snapshot,
+                "source_path": evidence.source_candidate_path,
+            },
+            "boundary": {
+                "digest": evidence.boundary_digest,
+                "snapshot_path": evidence.boundary_snapshot,
+                "source_path": evidence.source_boundary_path,
+            },
+            "selection": evidence.input_selection,
+        },
+        "prover": {
+            "executable_name": evidence.prover_name,
+            "version": evidence.prover_version,
+            "discovered_path": evidence.prover_discovered_path,
+            "resolved_path": evidence.prover_resolved_path,
+            "snapshot_path": evidence.prover_snapshot,
+            "digest_algorithm": evidence.digest_algorithm,
+            "digest": evidence.prover_digest,
+            "argv": list(evidence.argv),
+        },
+        "configuration": {
+            "requested_check_type": evidence.requested_check_type,
+            "actual_check_type": evidence.actual_check_type,
+            "timeout": evidence.timeout,
+            "reported_coverage": _json_sequence(evidence.reported_coverage),
+            "actual_coverage": _json_sequence(evidence.actual_coverage),
+            "assumptions": evidence.assumptions,
+            "dependency_model": evidence.dependency_model,
+            "dependency_completeness": evidence.dependency_completeness,
+            "dependencies": [dependency_row(item) for item in evidence.dependencies],
+            "environment": evidence.environment,
+        },
+        "result": {
+            "stdout": evidence.stdout,
+            "stderr": evidence.stderr,
+            "exit_code": evidence.exit_code,
+            "parsed_outcome": evidence.parsed_outcome,
+            "execution_status": evidence.execution_status,
+            "parse_errors": list(evidence.parse_errors),
+            "prover_output": evidence.prover_document,
+        },
+        "provenance": dict(evidence.provenance),
+        "integrity": dict(evidence.integrity),
+        "integrity_ok": evidence.integrity_ok,
+        "source": evidence.source,
+    }
+
+
+def dump_evidence(evidence, path):
+    document = evidence_document(evidence)
+    path.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return document
+
+
+def load_evidence(path):
+    """Load a saved record. The file cannot grant local trust."""
+
+    text = path.read_text(encoding="utf-8")
+    document = json.loads(text)
+    if not isinstance(document, dict):
+        raise ValueError("evidence document is not an object")
+    evidence = evidence_from_document(document)
+    evidence.source = str(path)
+    evidence._in_process_trust = False
+    return evidence
+
+
+def evidence_from_document(document):
+    """Build evidence from JSON. A trusted_local field in the file is ignored."""
+
+    if not isinstance(document, dict):
+        document = {}
+    execution = _mapping(document.get("execution"))
+    inputs = _mapping(document.get("inputs"))
+    candidate = _mapping(inputs.get("candidate"))
+    boundary = _mapping(inputs.get("boundary"))
+    prover = _mapping(document.get("prover"))
+    configuration = _mapping(document.get("configuration"))
+    result = _mapping(document.get("result"))
+    provenance = document.get("provenance")
+    if not isinstance(provenance, dict):
+        provenance = {}
+    provenance = {key: value for key, value in provenance.items() if isinstance(key, str)}
+    integrity = document.get("integrity")
+    if not isinstance(integrity, dict):
+        integrity = {}
+    environment = configuration.get("environment")
+    if not isinstance(environment, dict):
+        environment = {}
+    selection = inputs.get("selection")
+    if not isinstance(selection, dict):
+        selection = {}
+    dependencies = []
+    raw_dependencies = configuration.get("dependencies")
+    if isinstance(raw_dependencies, list):
+        for item in raw_dependencies:
+            if not isinstance(item, dict):
+                dependencies.append(Dependency("malformed", "unknown", "dependency entry is not an object"))
+                continue
+            name = item.get("name") if isinstance(item.get("name"), str) else "malformed"
+            status = item.get("status") if isinstance(item.get("status"), str) else "unknown"
+            detail = item.get("detail") if isinstance(item.get("detail"), str) else ""
+            digest = item.get("digest") if isinstance(item.get("digest"), str) else None
+            identity = item.get("identity") if isinstance(item.get("identity"), str) else None
+            item_provenance = item.get("provenance") if isinstance(item.get("provenance"), str) else None
+            dependencies.append(Dependency(name, status, detail, digest, identity, item_provenance))
+    argv = prover.get("argv")
+    if not isinstance(argv, list) or not all(isinstance(item, str) for item in argv):
+        argv = ()
+    else:
+        argv = tuple(argv)
+    parse_errors = result.get("parse_errors")
+    if not isinstance(parse_errors, list) or not all(isinstance(item, str) for item in parse_errors):
+        parse_errors = ("parse_errors is malformed",)
+    else:
+        parse_errors = tuple(parse_errors)
+    schema = document.get("evidence_schema_version")
+    if not isinstance(schema, int):
+        schema = 0
+    return VerificationEvidence(
+        schema_version=schema,
+        execution_id=_text_or_blank(execution.get("id")),
+        collector_version=_text_or_blank(execution.get("collector_version")),
+        source_commit=_text_or_blank(execution.get("source_commit")),
+        source_commit_contains_collector=execution.get("source_commit_contains_collector") is True,
+        started_at=_text_or_blank(execution.get("started_at")),
+        completed_at=_text_or_blank(execution.get("completed_at")),
+        monotonic_elapsed_seconds=execution.get("monotonic_elapsed_seconds"),
+        digest_algorithm=_text_or_blank(inputs.get("digest_algorithm")) or _text_or_blank(prover.get("digest_algorithm")),
+        candidate_digest=candidate.get("digest"),
+        boundary_digest=boundary.get("digest"),
+        candidate_snapshot=_text_or_blank(candidate.get("snapshot_path")),
+        boundary_snapshot=_text_or_blank(boundary.get("snapshot_path")),
+        source_candidate_path=_text_or_blank(candidate.get("source_path")),
+        source_boundary_path=_text_or_blank(boundary.get("source_path")),
+        prover_name=prover.get("executable_name"),
+        prover_version=prover.get("version"),
+        prover_discovered_path=prover.get("discovered_path"),
+        prover_resolved_path=prover.get("resolved_path"),
+        prover_snapshot=_text_or_blank(prover.get("snapshot_path")),
+        prover_digest=prover.get("digest"),
+        argv=argv,
+        requested_check_type=configuration.get("requested_check_type"),
+        actual_check_type=configuration.get("actual_check_type"),
+        timeout=configuration.get("timeout"),
+        reported_coverage=_sequence_or_none(configuration.get("reported_coverage")),
+        actual_coverage=_sequence_or_none(configuration.get("actual_coverage")),
+        assumptions=configuration.get("assumptions"),
+        dependencies=tuple(dependencies),
+        dependency_model=_text_or_blank(configuration.get("dependency_model")),
+        dependency_completeness=configuration.get("dependency_completeness"),
+        stdout=result.get("stdout") if isinstance(result.get("stdout"), str) else "",
+        stderr=result.get("stderr") if isinstance(result.get("stderr"), str) else "",
+        exit_code=result.get("exit_code"),
+        parsed_outcome=result.get("parsed_outcome"),
+        execution_status=_text_or_blank(result.get("execution_status")) or "missing",
+        parse_errors=parse_errors,
+        prover_document=result.get("prover_output"),
+        provenance=provenance,
+        integrity_ok=document.get("integrity_ok") is True,
+        integrity=integrity,
+        environment=environment,
+        input_selection=selection,
+        source=_text_or_blank(document.get("source")),
+        _in_process_trust=False,
+    )
+
+
+def classify_request(evidence, request):
+    """Decide whether collected evidence applies to a request.
+
+    The request does not need an outcome. A saved JSON document is not
+    trusted just because its digests are well formed. Missing assumptions,
+    missing run-specific coverage, and incomplete environment dependencies
+    stay unresolved. error, unsupported, and inconclusive are not success.
+    exceeds_boundary can match and is still not an authorization.
+    """
+
+    if not isinstance(evidence, VerificationEvidence):
+        return _verdict(
+            "unresolved",
+            "",
+            "evidence record is not a collected execution",
+            "",
+            getattr(request, "source", "") if request is not None else "",
+            "missing",
+        )
+    if not isinstance(request, VerificationRequest):
+        return _verdict(
+            "unresolved",
+            evidence.parsed_outcome if _plain_text(evidence.parsed_outcome) else "",
+            "request is malformed",
+            evidence.source,
+            "",
+            "missing",
+        )
+    outcome = evidence.parsed_outcome if _plain_text(evidence.parsed_outcome) else ""
+    if evidence.schema_version != EVIDENCE_SCHEMA_VERSION:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "evidence schema is not supported",
+            evidence.source,
+            request.source,
+            "missing",
+        )
+    if not evidence.trusted_local:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "evidence authenticity is not established",
+            evidence.source,
+            request.source,
+            "missing",
+        )
+    if evidence.execution_status != "completed":
+        return _verdict(
+            "unresolved",
+            outcome,
+            "prover execution failed",
+            evidence.source,
+            request.source,
+            "recorded",
+        )
+    if evidence.parse_errors:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "prover output could not be parsed",
+            evidence.source,
+            request.source,
+            "recorded",
+        )
+    if not evidence.integrity_ok:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "snapshot integrity failed",
+            evidence.source,
+            request.source,
+            "recorded",
+        )
+
+    mismatches = []
+    missing = []
+    compared = False
+
+    def compare_digest(label, field, request_value):
+        nonlocal compared
+        if not _bound(evidence, field):
+            missing.append(label)
+            return
+        if evidence.digest_algorithm != DIGEST_ALGORITHM or request.digest_algorithm != DIGEST_ALGORITHM:
+            missing.append(label)
+            return
+        left = evidence_value(evidence, field)
+        right = request_value
+        if not _sha256(left) or not _sha256(right):
+            missing.append(label)
+            return
+        compared = True
+        if left != right:
+            mismatches.append(label)
+
+    compare_digest("candidate content", "candidate_digest", request.candidate_digest)
+    compare_digest("boundary content", "boundary_digest", request.boundary_digest)
+    compare_digest("prover identity", "prover_digest", request_prover_digest(request))
+
+    compared = _compare_text(
+        evidence,
+        request,
+        "actual_check_type",
+        request.check_type,
+        "check type",
+        mismatches,
+        missing,
+    ) or compared
+    compared = _compare_text(
+        evidence,
+        request,
+        "timeout",
+        request.timeout,
+        "verification configuration",
+        mismatches,
+        missing,
+    ) or compared
+    compared = _compare_coverage(evidence, request, mismatches, missing) or compared
+    compared = _compare_assumptions(evidence, request, mismatches, missing) or compared
+    compared = _compare_dependencies(evidence, request, mismatches, missing) or compared
+
+    basis = "recorded" if compared else "missing"
+    if mismatches:
+        return _verdict(
+            "stale",
+            outcome,
+            "confirmed mismatch: " + _join(mismatches),
+            evidence.source,
+            request.source,
+            basis,
+        )
+    if missing:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "missing " + _join(missing),
+            evidence.source,
+            request.source,
+            basis,
+        )
+    if outcome in UNSUCCESSFUL_VERDICTS:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "this result is not a successful verification",
+            evidence.source,
+            request.source,
+            basis,
+        )
+    if outcome not in COMPLETED_VERDICTS:
+        return _verdict(
+            "unresolved",
+            outcome,
+            "no outcome recorded",
+            evidence.source,
+            request.source,
+            basis,
+        )
+    if outcome == "exceeds_boundary":
+        reason = "recorded formal inputs match; exceeds_boundary is not authorization"
+    else:
+        reason = "recorded formal inputs match"
+    return _verdict("reusable", outcome, reason, evidence.source, request.source, basis)
+
+
+def evidence_value(evidence, field):
+    return getattr(evidence, field)
+
+
+def request_prover_digest(request):
+    return request.prover_digest
+
+
+def _compare_text(evidence, request, field, request_value, label, mismatches, missing):
+    if not _bound(evidence, field):
+        missing.append(label)
+        return False
+    left = _plain_text(getattr(evidence, field))
+    right = _plain_text(request_value)
+    if left is None or right is None:
+        missing.append(label)
+        return False
+    if left != right:
+        mismatches.append(label)
+    return True
+
+
+def _compare_coverage(evidence, request, mismatches, missing):
+    if not _bound(evidence, "actual_coverage"):
+        missing.append("required coverage")
+        return False
+    left = _coverage_or_mark(evidence.actual_coverage)
+    right = _coverage_or_mark(request.required_coverage)
+    if left is None or right is None or left == "malformed" or right == "malformed":
+        missing.append("required coverage")
+        return False
+    if left != right:
+        mismatches.append("coverage")
+    return True
+
+
+def _compare_assumptions(evidence, request, mismatches, missing):
+    if not _bound(evidence, "assumptions"):
+        missing.append("assumptions")
+        return False
+    left = _assumptions_or_mark(evidence.assumptions)
+    right = _assumptions_or_mark(request.assumptions)
+    if left is None or right is None or left == "malformed" or right == "malformed":
+        missing.append("assumptions")
+        return False
+    if left != right:
+        mismatches.append("assumptions")
+    return True
+
+
+def _coverage_or_mark(value):
+    if value is None:
+        return None
+    normalized = _coverage_value(value)
+    if isinstance(normalized, Missing):
+        return "malformed"
+    return normalized
+
+
+def _assumptions_or_mark(value):
+    if value is None:
+        return None
+    normalized = _assumption_value(value)
+    if isinstance(normalized, Missing):
+        return "malformed"
+    return normalized
+
+
+def _compare_dependencies(evidence, request, mismatches, missing):
+    """Compare dependency identities for the host prover model.
+
+    A match is one compared identity. It does not decide reusable.
+    Confirmed identity differences are mismatches. Missing, unknown,
+    malformed, duplicate, and untrusted records are gaps.
+    """
+
+    compared = False
+    evidence_map, evidence_gaps, evidence_blocked = _inventory(getattr(evidence, "dependencies", None))
+    request_map, request_gaps, request_blocked = _inventory(getattr(request, "dependencies", None))
+    for gap in evidence_gaps + request_gaps:
+        missing.append(gap)
+    if not _accepted_completeness(evidence) or not _accepted_completeness(request):
+        missing.append("dependency completeness")
+    if evidence_map is None or request_map is None:
+        return False
+    for name in list(evidence_map) + list(request_map):
+        if name not in _MODEL_ROLE:
+            missing.append("unknown dependencies")
+    for name, kind in DEPENDENCY_MODEL_ROLES:
+        if name in evidence_blocked or name in request_blocked:
+            continue
+        left = evidence_map.get(name)
+        right = request_map.get(name)
+        if left is None or right is None:
+            missing.append("missing dependencies")
+            continue
+        left_gap = _dependency_gap(left, kind, evidence)
+        right_gap = _dependency_gap(right, kind, None)
+        if left_gap == "untrusted dependency evidence":
+            missing.append(left_gap)
+            status_gap = _status_gap(left.status)
+            if status_gap:
+                missing.append(status_gap)
+            continue
+        if left_gap or right_gap:
+            missing.append(left_gap or right_gap)
+            continue
+        compared = True
+        if _dependency_identity(left) != _dependency_identity(right):
+            mismatches.append("dependency " + name)
+    return compared
+
+
+def _accepted_completeness(record):
+    """A completeness flag authorizes nothing by itself.
+
+    Only the model id together with the exact claim string reaches the
+    inventory check. True, False, an empty string, and any other claim do not.
+    The inventory check can still reject the record.
+    """
+
+    model = getattr(record, "dependency_model", None)
+    claim = getattr(record, "dependency_completeness", None)
+    if claim is True or claim is False or not isinstance(claim, str):
+        return False
+    return model == VERIFICATION_DEPENDENCY_MODEL and claim == DEPENDENCY_COMPLETENESS_CLAIM
+
+
+def _inventory(items):
+    """Return name map, gap labels, and names that must not be compared."""
+
+    if items is None:
+        return {}, ["missing dependency inventory"], set()
+    if not isinstance(items, tuple):
+        return None, ["malformed dependencies"], set()
+    if len(items) == 0:
+        return {}, ["missing dependency inventory"], set()
+    found = {}
+    gaps = []
+    blocked = set()
+    for item in items:
+        if not isinstance(item, Dependency) or not isinstance(item.name, str) or item.name.strip() == "":
+            gaps.append("malformed dependencies")
+            continue
+        if not isinstance(item.status, str) or not isinstance(item.detail, str):
+            gaps.append("malformed dependencies")
+            continue
+        name = item.name
+        if name in found or name in blocked:
+            previous = found.pop(name, None)
+            blocked.add(name)
+            if previous is not None and _dependency_identity(previous) != _dependency_identity(item):
+                gaps.append("conflicting dependencies")
+            elif previous is None:
+                gaps.append("conflicting dependencies")
+            else:
+                gaps.append("duplicate dependencies")
+            continue
+        found[name] = item
+    return found, gaps, blocked
+
+
+def _dependency_gap(item, kind, evidence):
+    if evidence is not None:
+        provenance = _dependency_provenance(evidence, item)
+        if provenance == "malformed":
+            return "malformed dependencies"
+        if provenance not in EXECUTION_BOUND:
+            return "untrusted dependency evidence"
+    status_gap = _status_gap(item.status)
+    if kind == "digest":
+        if item.status != "captured":
+            return status_gap or "unresolved dependencies"
+        identity = _dependency_identity(item)
+        if identity == "malformed" or not _digest_identity(identity):
+            return "malformed dependencies" if identity == "malformed" else "unresolved dependencies"
+        return None
+    if kind == "absence":
+        if item.status != "not_used_by_this_prover":
+            return status_gap or "unresolved dependencies"
+        if _dependency_identity(item) != ABSENCE_IDENTITIES.get(item.name):
+            return "unresolved dependencies"
+        return None
+    return "unresolved dependencies"
+
+
+def _status_gap(status):
+    if status in UNKNOWN_DEPENDENCY_STATUS:
+        return "unknown dependencies"
+    if status in UNRESOLVED_DEPENDENCY_STATUS:
+        return "unresolved dependencies"
+    if status not in {"captured", "not_used_by_this_prover"}:
+        return "malformed dependencies"
+    return None
+
+
+def _dependency_provenance(evidence, item):
+    item_provenance = item.provenance if isinstance(item.provenance, str) else None
+    mapped = None
+    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else None
+    if provenance is None:
+        return "malformed"
+    if "dependency:" + item.name in provenance:
+        mapped = provenance["dependency:" + item.name]
+        if not isinstance(mapped, str):
+            return "malformed"
+    if item_provenance and mapped and item_provenance != mapped:
+        return "malformed"
+    return item_provenance or mapped or "missing"
+
+
+def _dependency_identity(item):
+    digest = item.digest if isinstance(item.digest, str) else None
+    identity = item.identity if isinstance(item.identity, str) and item.identity.strip() != "" else None
+    if digest is not None and not _sha256(digest):
+        return "malformed"
+    if identity is not None and digest is not None and identity != "sha256:" + digest:
+        return "malformed"
+    if identity is not None:
+        return identity
+    if digest is not None:
+        return "sha256:" + digest
+    return None
+
+
+def _digest_identity(identity):
+    return isinstance(identity, str) and identity.startswith("sha256:") and _sha256(identity[7:])
+
+
+def _bound(evidence, field):
+    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else None
+    if provenance is None:
+        return False
+    return provenance.get(field) in EXECUTION_BOUND
+
+
+def _sha256(value):
+    return isinstance(value, str) and _SHA256.fullmatch(value) is not None
+
+
+def _plain_text(value):
+    if isinstance(value, str) and value.strip() != "":
+        return value
+    return None
+
+
+def _text_or_blank(value):
+    if isinstance(value, str):
+        return value
+    return ""
+
+
+def _mapping(value):
+    if isinstance(value, dict):
+        return value
+    return {}
+
+
+def _sequence_or_none(value):
+    if value is None:
+        return None
+    if isinstance(value, list):
+        return tuple(value)
+    return value
+
+
+def _json_sequence(value):
+    if value is None:
+        return None
+    if isinstance(value, tuple):
+        return list(value)
+    return value
+
+
+def _join(items):
+    seen = []
+    for item in items:
+        if item not in seen:
+            seen.append(item)
+    return ", ".join(seen)
+
+
+def _verdict(status, outcome, reason, evidence_source, subject_source, basis):
+    return Applicability(
+        status=status,
+        outcome=outcome if isinstance(outcome, str) else "",
+        reason=reason,
+        basis=basis,
+        evidence_source=evidence_source,
+        subject_source=subject_source,
+    )
