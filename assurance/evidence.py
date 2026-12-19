@@ -380,7 +380,14 @@ def classify_request(evidence, request):
     stay unresolved. error, unsupported, and inconclusive are not success.
     exceeds_boundary can match and is still not an authorization.
     Outcome provenance must be execution-bound. The exit code must be the
-    one OpenShell Policy Prover 0.1.12 assigns to that result.
+    one OpenShell Policy Prover 0.1.12 assigns to that result, and that
+    exit code needs the same kind of provenance. A saved prover document
+    that disagrees with the extracted result, exit code, or check type
+    is not reusable. schema_version must be an int. parse_errors must be
+    a sequence of strings, and an empty sequence is the only sequence
+    that can continue. These checks are structural. They do not establish
+    authenticity or environmental completeness. A confirmed mismatch of
+    another recorded field is still stale.
     """
 
     if not isinstance(evidence, VerificationEvidence):
@@ -402,7 +409,7 @@ def classify_request(evidence, request):
             "missing",
         )
     outcome = evidence.parsed_outcome if _plain_text(evidence.parsed_outcome) else ""
-    if evidence.schema_version != EVIDENCE_SCHEMA_VERSION:
+    if not _exact_int(evidence.schema_version) or evidence.schema_version != EVIDENCE_SCHEMA_VERSION:
         return _verdict(
             "unresolved",
             outcome,
@@ -429,7 +436,7 @@ def classify_request(evidence, request):
             request.source,
             "recorded",
         )
-    if evidence.parse_errors:
+    if _parse_errors_block_reuse(evidence.parse_errors):
         return _verdict(
             "unresolved",
             outcome,
@@ -514,7 +521,7 @@ def classify_request(evidence, request):
             request.source,
             basis,
         )
-    outcome_problem = _outcome_provenance_problem(evidence)
+    outcome_problem = _recorded_fact_problem(evidence)
     if outcome_problem:
         return _verdict(
             "unresolved",
@@ -783,18 +790,32 @@ def _status_gap(status):
 
 
 def _dependency_provenance(evidence, item):
-    item_provenance = item.provenance if isinstance(item.provenance, str) else None
-    mapped = None
+    """Return one dependency's provenance label.
+
+    A provenance value stored on the dependency is not optional once it
+    is present. A non-string or blank value is malformed even when the
+    provenance map has a valid label for the same name. A missing
+    dependency value may use that mapped label. The two strings have to
+    agree when both are present.
+    """
+
     provenance = evidence.provenance if isinstance(evidence.provenance, dict) else None
     if provenance is None:
         return "malformed"
-    if "dependency:" + item.name in provenance:
-        mapped = provenance["dependency:" + item.name]
+    mapped = None
+    key = "dependency:" + item.name
+    if key in provenance:
+        mapped = provenance[key]
         if not isinstance(mapped, str):
             return "malformed"
-    if item_provenance and mapped and item_provenance != mapped:
-        return "malformed"
-    return item_provenance or mapped or "missing"
+    raw = item.provenance
+    if raw is not None:
+        if not isinstance(raw, str) or raw.strip() == "":
+            return "malformed"
+        if mapped is not None and raw != mapped:
+            return "malformed"
+        return raw
+    return mapped or "missing"
 
 
 def _dependency_identity(item):
@@ -844,24 +865,97 @@ def _recorded_provenance(evidence, field):
     return "unrecorded"
 
 
-def _outcome_provenance_problem(evidence):
-    """Return a reason when the original outcome is not available for reuse.
+# Fields copied from the original prover document. When the document has
+# the key, the extracted evidence field has to be the same typed value.
+_PROVER_DOCUMENT_FACTS = (
+    ("result", "parsed_outcome", "contradictory outcome provenance"),
+    ("exit_code", "exit_code", "contradictory exit code"),
+    ("check", "actual_check_type", "contradictory check type"),
+)
 
-    The recorded label has to be execution-bound. A saved prover document
-    that names a different result contradicts that record. Either one
-    blocks reuse. It does not by itself prove a historical mismatch.
+
+def _recorded_fact_problem(evidence):
+    """Return a reason when a fact used for reuse is not a coherent record.
+
+    Outcome and exit-code provenance must be execution-bound. The original
+    prover document, when it contains result, exit_code, or check, must
+    agree with the extracted fields. Agreement is structural. It does not
+    authenticate the document or show that the environment was complete.
     """
 
-    state = _recorded_provenance(evidence, "parsed_outcome")
-    if state == "malformed":
-        return "malformed outcome provenance"
-    if state != "recorded":
-        return "missing outcome provenance"
-    document = getattr(evidence, "prover_document", None)
-    if isinstance(document, dict) and "result" in document:
-        if document.get("result") != evidence.parsed_outcome:
-            return "contradictory outcome provenance"
+    outcome = _provenance_requirement(
+        evidence,
+        "parsed_outcome",
+        "malformed outcome provenance",
+        "missing outcome provenance",
+    )
+    if outcome:
+        return outcome
+    for doc_key, field, reason in _PROVER_DOCUMENT_FACTS:
+        if doc_key == "exit_code":
+            exit_provenance = _provenance_requirement(
+                evidence,
+                "exit_code",
+                "malformed exit code provenance",
+                "missing exit code provenance",
+            )
+            if exit_provenance:
+                return exit_provenance
+        disagreed = _document_disagreement(evidence, doc_key, field, reason)
+        if disagreed:
+            return disagreed
     return None
+
+
+def _provenance_requirement(evidence, field, malformed_reason, missing_reason):
+    state = _recorded_provenance(evidence, field)
+    if state == "malformed":
+        return malformed_reason
+    if state != "recorded":
+        return missing_reason
+    return None
+
+
+def _document_disagreement(evidence, doc_key, field, reason):
+    document = getattr(evidence, "prover_document", None)
+    if not isinstance(document, dict) or doc_key not in document:
+        return None
+    if not _same_typed_value(document[doc_key], getattr(evidence, field)):
+        return reason
+    return None
+
+
+def _same_typed_value(left, right):
+    """Equal only when the Python types match.
+
+    True == 1 in Python. A boolean is not the same recorded fact as an int
+    or as the string form of that int.
+    """
+
+    if type(left) is not type(right):
+        return False
+    return left == right
+
+
+def _parse_errors_block_reuse(parse_errors):
+    """True unless parse_errors is a sequence of strings and is empty.
+
+    None is not an empty sequence. A non-string item is not a parsed
+    error list. An empty tuple or list means the interpreter recorded
+    no parse error.
+    """
+
+    if type(parse_errors) not in (tuple, list):
+        return True
+    if any(not isinstance(item, str) for item in parse_errors):
+        return True
+    return len(parse_errors) > 0
+
+
+def _exact_int(value):
+    """True for int and false for bool. bool is a subclass of int."""
+
+    return type(value) is int
 
 
 def outcome_exit_compatible(outcome, exit_code):
@@ -872,7 +966,7 @@ def outcome_exit_compatible(outcome, exit_code):
     """
 
     allowed = OUTCOME_EXIT_CODES.get(outcome)
-    if allowed is None or type(exit_code) is not int:
+    if allowed is None or not _exact_int(exit_code):
         return False
     return exit_code in allowed
 

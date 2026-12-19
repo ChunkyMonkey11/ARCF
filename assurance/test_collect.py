@@ -899,6 +899,144 @@ class CollectedApplicabilityTests(unittest.TestCase):
             ABSENCE_IDENTITIES["gateway_configuration"],
         )
 
+    def test_agreeing_prover_document_stays_reusable(self):
+        """Fails if a prover document that repeats the recorded facts blocks reuse."""
+        verdict = classify_request(
+            _evidence(
+                prover_document={
+                    "result": "within_boundary",
+                    "exit_code": 0,
+                    "check": "boundary",
+                }
+            ),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "reusable")
+        self.assertEqual(verdict.reason, "recorded formal inputs match")
+        violation = classify_request(
+            _evidence(
+                parsed_outcome="exceeds_boundary",
+                exit_code=1,
+                prover_document={
+                    "result": "exceeds_boundary",
+                    "exit_code": 1,
+                    "check": "boundary",
+                },
+            ),
+            _request(),
+        )
+        self.assertEqual(violation.status, "reusable")
+        self.assertEqual(violation.outcome, "exceeds_boundary")
+        self.assertIn("not authorization", violation.reason)
+
+    def test_contradictory_prover_document_facts_are_unresolved(self):
+        """Fails if the original prover document can disagree and still authorize reuse."""
+        exit_code = classify_request(
+            _evidence(prover_document={"result": "within_boundary", "exit_code": 1, "check": "boundary"}),
+            _request(),
+        )
+        self.assertEqual(exit_code.status, "unresolved")
+        self.assertEqual(exit_code.reason, "contradictory exit code")
+        self.assertEqual(exit_code.outcome, "within_boundary")
+        self.assertNotEqual(exit_code.status, "reusable")
+        self.assertNotEqual(exit_code.status, "stale")
+        check_type = classify_request(
+            _evidence(prover_document={"result": "within_boundary", "exit_code": 0, "check": "equivalence"}),
+            _request(),
+        )
+        self.assertEqual(check_type.status, "unresolved")
+        self.assertEqual(check_type.reason, "contradictory check type")
+        self.assertNotEqual(check_type.status, "reusable")
+        self.assertNotEqual(check_type.status, "stale")
+
+    def test_missing_exit_code_provenance_is_unresolved(self):
+        """Fails if a compatible exit code is reusable when its provenance says missing."""
+        verdict = classify_request(
+            _evidence(provenance={"exit_code": "missing"}),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "missing exit code provenance")
+        self.assertEqual(verdict.outcome, "within_boundary")
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "stale")
+
+    def test_malformed_dependency_provenance_is_not_replaced_by_the_map(self):
+        """Fails if a non-string dependency provenance is ignored when the map is valid."""
+        dependencies = []
+        for item in _complete_dependencies():
+            if item.name == "child_environment":
+                dependencies.append(
+                    Dependency(
+                        item.name,
+                        item.status,
+                        item.detail,
+                        item.digest,
+                        item.identity,
+                        ["captured"],
+                    )
+                )
+            else:
+                dependencies.append(item)
+        verdict = classify_request(
+            _evidence(
+                dependencies=tuple(dependencies),
+                provenance={"dependency:child_environment": PROVENANCE_CAPTURED},
+            ),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("malformed dependencies", verdict.reason)
+        self.assertNotIn("confirmed mismatch", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "stale")
+
+    def test_absent_parse_errors_and_boolean_schema_are_unresolved(self):
+        """Fails if a missing parse-error sequence or boolean schema version authorizes reuse."""
+        absent_errors = classify_request(_evidence(parse_errors=None), _request())
+        self.assertEqual(absent_errors.status, "unresolved")
+        self.assertEqual(absent_errors.reason, "prover output could not be parsed")
+        self.assertNotEqual(absent_errors.status, "reusable")
+        boolean_schema = classify_request(_evidence(schema_version=True), _request())
+        self.assertEqual(boolean_schema.status, "unresolved")
+        self.assertIn("schema", boolean_schema.reason)
+        self.assertNotEqual(boolean_schema.status, "reusable")
+        self.assertNotEqual(boolean_schema.status, "stale")
+
+    def test_recorded_mismatches_stay_stale_beside_new_record_defects(self):
+        """Fails if a new record defect hides a candidate mismatch or invents one."""
+        contradictory_exit = classify_request(
+            _evidence(prover_document={"exit_code": 7}),
+            _request(candidate_digest=OTHER),
+        )
+        self.assertEqual(contradictory_exit.status, "stale")
+        self.assertIn("candidate content", contradictory_exit.reason)
+        self.assertNotEqual(contradictory_exit.status, "reusable")
+        missing_exit = classify_request(
+            _evidence(provenance={"exit_code": "missing"}),
+            _request(candidate_digest=OTHER),
+        )
+        self.assertEqual(missing_exit.status, "stale")
+        self.assertIn("candidate content", missing_exit.reason)
+        dependencies = []
+        for item in _complete_dependencies():
+            if item.name == "child_environment":
+                dependencies.append(
+                    Dependency(item.name, item.status, item.detail, item.digest, item.identity, {"label": "captured"})
+                )
+            else:
+                dependencies.append(item)
+        malformed_dependency = classify_request(
+            _evidence(
+                dependencies=tuple(dependencies),
+                provenance={"dependency:child_environment": PROVENANCE_CAPTURED},
+            ),
+            _request(candidate_digest=OTHER),
+        )
+        self.assertEqual(malformed_dependency.status, "stale")
+        self.assertIn("candidate content", malformed_dependency.reason)
+        self.assertNotIn("dependency child_environment", malformed_dependency.reason)
+
 
 def _request(**overrides):
     values = {
@@ -965,6 +1103,7 @@ def _evidence(**overrides):
         "actual_coverage": "reported_by_prover",
         "assumptions": "reported_by_prover",
         "parsed_outcome": "reported_by_prover",
+        "exit_code": "captured",
     }
     if isinstance(dependencies, tuple):
         for item in dependencies:

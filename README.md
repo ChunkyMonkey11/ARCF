@@ -12,9 +12,9 @@ ARCF replays the files in `cases/`. It does not start a sandbox. Replay does not
 
 The applicability verdict is separate from the prover outcome:
 
-- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, the outcome provenance is execution-bound, and the outcome is `within_boundary` or `exceeds_boundary` with the exit code OpenShell Policy Prover 0.1.12 documents for that result. `exceeds_boundary` remains evidence of a violation. It is not authorization.
-- `stale` means a recorded value on both sides does not match. A dependency identity counts only when both records use `arcf-host-prover-v1`.
-- `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, the outcome and exit code disagree, or the outcome cannot be reused.
+- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, execution-bound provenance for the outcome and the exit code, and an outcome of `within_boundary` or `exceeds_boundary` with the exit code OpenShell Policy Prover 0.1.12 documents for that result. The saved prover document must agree with the extracted result, exit code, and check type when it contains those fields. `schema_version` must be the integer `1`. `parse_errors` must be an empty sequence of strings. `exceeds_boundary` remains evidence of a violation. It is not authorization.
+- `stale` means a recorded value on both sides does not match. A dependency identity counts only when both records use `arcf-host-prover-v1`. A confirmed mismatch stays `stale` when the record also has a contradictory prover document, missing exit-code provenance, or a malformed dependency provenance.
+- `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, the outcome and exit code disagree, the record is structurally incoherent, or the outcome cannot be reused.
 
 Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence. A saved JSON file does not become trusted because its digests are well formed. The real OpenShell collection remains `unresolved`: run-specific coverage, assumptions, and several host dependencies are not established.
 
@@ -100,7 +100,9 @@ Formal reuse requires all of these on the evidence record and on the subject rec
 
 A prover name and version are not a prover identity. A recorded digest string is not authenticated. The check accepts the character form. It does not hash a known file or a known binary. The SHA-256 of a saved file computed during replay is established provenance. It is not the digest bound to the historical verification. `error`, `unsupported`, and `inconclusive` are not successful verification.
 
-Collected evidence has a separate check in `classify_request`. Reuse also requires execution-bound provenance for `parsed_outcome` (`captured`, `reported_by_prover`, or `derived`). A missing label, a non-string label, or a saved prover document whose `result` differs from `parsed_outcome` stays `unresolved`. For OpenShell Policy Prover 0.1.12 the process exit code must be 0 for `within_boundary`, 1 for `exceeds_boundary`, 2 for `error`, 3 for `unsupported`, and 3 or 130 for `inconclusive`. Exit 130 is cancellation. Any other pairing is `unresolved`. The outcome text is not rewritten to match the exit code. `exceeds_boundary` with exit 1 can be `reusable` and is still not authorization.
+Collected evidence has a separate check in `classify_request`. Reuse requires execution-bound provenance for `parsed_outcome` and for `exit_code` (`captured`, `reported_by_prover`, or `derived`). A missing label or a non-string label stays `unresolved`. One table compares the original prover document with the extracted record: `result` with `parsed_outcome`, `exit_code` with the process exit code, and `check` with `actual_check_type`. A present document field that is not the same typed value is contradictory. For OpenShell Policy Prover 0.1.12 the process exit code must be 0 for `within_boundary`, 1 for `exceeds_boundary`, 2 for `error`, 3 for `unsupported`, and 3 or 130 for `inconclusive`. Exit 130 is cancellation. Any other pairing is `unresolved`. The outcome text is not rewritten to match the exit code. `exceeds_boundary` with exit 1 can be `reusable` and is still not authorization.
+
+`schema_version` must be an `int`. Boolean `True` is not schema version 1, even though Python treats `True == 1`. `parse_errors` must be a tuple or list of strings. `None` is not an empty sequence. Only an empty sequence continues. A dependency provenance value that is present and is not a non-empty string is malformed even when the provenance map has a valid label for that dependency. These are structural checks. They do not establish that the evidence is authentic, and they do not establish that the environment was complete.
 
 `_in_process_trust` and `integrity_ok` authorize nothing unless the value is the boolean `True`. The strings `"false"` and `"true"` do not. The trust field is not saved, and loading JSON does not set it. It is not a boundary against other code in the same process. A non-string provenance value, including a list, is malformed and does not raise out of `classify_request`.
 
@@ -152,14 +154,32 @@ The provider and network experiments were run on OpenShell 0.1.12. This reposito
 - The real OpenShell record does not justify dependency completeness. `actual_coverage` and assumptions stay missing, so that record is not `reusable`.
 - Snapshot protection is the macOS user-immutable flag. This collector does not implement another operating system.
 - The in-process trust flag does not confine code that can construct a `VerificationEvidence` object.
-- The exit-code table is the documented 0.1.12 CLI contract. It does not prove that the executed binary is that build.
+- The exit-code table is the documented 0.1.12 CLI contract. It does not prove that the executed binary is that build. The structural checks added here do not prove it either.
 - An unrecognized dependency model does not confirm a dependency mismatch, and it does not authorize reuse.
+- `coverage.domains` on a 0.1.12 result is the static modeled-domain list. It is not the coverage of that run.
+- The 0.1.12 JSON result has no assumptions field. A missing assumptions field stays missing.
 
-## Next milestone
+## OpenShell 0.1.12 verification contract
 
-The next milestone is a version-specific OpenShell verification contract for the prover that collection actually runs. It is not started. It does not add a container, remote attestation, or a new verifier.
+This is a reading of tag `v0.1.12`, commit `2b9b535669d7348d109ca3193a8114eb30d53435`, the published macOS prover archive, and the binary this machine has installed. It is not a new verifier. It does not authorize a policy, reuse runtime evidence, or add a container.
 
-The contract has to name the exact prover version and build identity, the result and exit-code semantics that build supports, the coverage it guarantees and the conditions it leaves unsupported, the assumptions it requires, the execution dependencies that can change the result, and the fields a collected record must carry so a later check can associate that record with those guarantees. `prover_version` is not that identity. `coverage.domains` is not run-specific coverage. The current real run stays `unresolved` until those conditions are established.
+The bytes that identify the prover are SHA-256 `c8028d3cfb6c93f2d3fd0422516208834896eedbda6c00eac17f1c030dd68c9b`. That is the file inside `openshell-prover-aarch64-apple-darwin.tar.gz`, the Homebrew file `/opt/homebrew/Cellar/openshell/0.1.12/bin/openshell-prover`, and the digest recorded in `collection/prover-identity/within/evidence.json`. The archive itself is SHA-256 `3803eab0272f3613de84fd1b74b66fd3aa894cc07a05269ea7938318a7f2f50a`. The string `prover_version: 0.1.12` is the workspace version stamped onto `Cargo.toml` before `cargo auditable build --release`. At the tagged commit the workspace version is `0.0.0`. The version string does not select the binary.
+
+The supported check is `openshell-prover check`. JSON `schema_version` is 1 and `check` is `boundary`. `within_boundary` exits 0, `exceeds_boundary` exits 1, `error` exits 2, `unsupported` exits 3, and `inconclusive` exits 3, or 130 when the reason is `cancelled`. An input error uses `reason_code` `invalid_input` and sets `coverage` to null. The other completed results carry `coverage.domains` equal to `filesystem`, `network_l4`, `network_rest`, `process`, and `landlock`. That list is one static value in `CheckCoverage`. It does not say which domains a particular run exercised.
+
+A `within_boundary` result means the candidate allows nothing beyond the boundary in those modeled parts. It does not mean the policy is safe for a task, and it does not mean a running sandbox enforces it. The model returns `unsupported` for image-dependent questions, including unresolved filesystem paths, unresolved binary symlinks, and an unresolved working directory, and for policy shapes it does not model. It returns `inconclusive` for solver timeout, an unknown solver result, a resource limit, an invalid witness, or cancellation. The source limits include 1,024 rules and 4,096 endpoints across the two files. The CLI also refuses a policy file larger than 4 MiB.
+
+The result JSON has no assumptions field. The written assumptions are the model limits in the policy-prover page: the two files are the policies under comparison, hostnames are not resolved, Landlock is compared as a setting rather than as kernel enforcement, and image facts are not guessed. ARCF does not invent that list as recorded assumptions.
+
+The containment function takes the two policy strings, the timeout, and a cancellation flag. On this Mac the binary's load commands are `/usr/lib/libc++.1.dylib`, `/usr/lib/libiconv.2.dylib`, and `/usr/lib/libSystem.B.dylib`. There is no separate `libz3` load command. Those three libraries live in the dyld shared cache. A digest of the prover file does not identify that cache. The command does not take a sandbox image or a gateway configuration.
+
+A collected record can be tied to this contract only when its prover digest is the digest above and is execution-bound, its evidence schema version is the integer 1, its check and outcome and exit code agree with the document and with the table, both outcome and exit provenance are execution-bound, `parse_errors` is empty, reported coverage is not treated as run coverage, assumptions remain missing unless a run recorded them, and the host dependency inventory is actually complete. The saved OpenShell run is not complete: `direct_shared_libraries` is `known_not_captured`, assumptions and `actual_coverage` are missing, and the completeness claim is `incomplete`. The classifier does not treat a matching digest as authorization.
+
+A controlled container is not required to run this check. The CLI reads two local files and does not contact a gateway. A container would not answer the image questions the model already refuses. A controlled environment would be required for a claim this contract does not make: that a live sandbox enforced the candidate.
+
+## What remains a choice
+
+The contract is written. It is not a production gate. The next choice is whether a later check should refuse any collected record whose prover digest is not the release digest above. That choice is not this change.
 
 ## What is here
 

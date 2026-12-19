@@ -1,22 +1,24 @@
 # ARCF development checkpoint
 
-This checkpoint records the classifier-correctness milestone on `dev/classifier-correctness-hardening`. The branch was not merged into `main`.
+This checkpoint records the verification-contract milestone on `dev/verification-contract`. The branch was not merged into `main`.
 
-The previous checkpoint on `dev/prover-identity-and-dependencies` closed protected prover identity and the host dependency inventory. This file replaces that checkpoint in the working tree. The previous text remains on that branch.
+The previous checkpoint on `dev/classifier-correctness-hardening` closed the five classifier defects and the incompatible dependency-model rule. This file replaces that checkpoint in the working tree. The previous text remains on that branch.
 
 ## What this milestone implements
 
-`classify_request` no longer treats a `within_boundary` string as reusable when `parsed_outcome` provenance is missing, malformed, or contradicted by the saved prover document.
+`classify_request` now uses one structural check for the facts it can reuse.
 
-OpenShell Policy Prover 0.1.12 exit codes are checked in `interpret_prover_output` and in `classify_request`. `within_boundary` requires exit 0. `exceeds_boundary` requires exit 1. `error` requires exit 2. `unsupported` requires exit 3. `inconclusive` requires exit 3, or 130 when the check is cancelled. A completed `exceeds_boundary` result with exit 1 can still be `reusable`, and it remains evidence of a violation. The outcome text is not rewritten.
+`schema_version` must be an `int` equal to 1. Boolean `True` is not version 1. `parse_errors` must be a tuple or list of strings, and only an empty sequence can continue. `None` is not that sequence.
 
-A dependency digest must be a SHA-256 string or be absent. An integer digest is malformed even when `identity` is a valid `sha256:` token. Conflicting digest and identity strings are malformed. Explicit absence identities, with digest `None` and the model absence token, still match.
+`parsed_outcome` and `exit_code` both need execution-bound provenance: `captured`, `reported_by_prover`, or `derived`. An explicit `missing` label on the exit code stays `unresolved`.
 
-Non-string provenance values are rejected before membership tests. `classify_request` returns `unresolved` instead of raising `TypeError`.
+One table, `_PROVER_DOCUMENT_FACTS`, compares a saved prover document with the extracted record. `result` must match `parsed_outcome`. `exit_code` must match the process exit code. `check` must match `actual_check_type`. Comparison requires the same Python type, so `True` is not exit code `1`. A document that agrees with those fields can still be `reusable`. `exceeds_boundary` with exit 1 remains `reusable` evidence of a violation. It is not authorization.
 
-`_in_process_trust` and `integrity_ok` must be the boolean `True`. The trust field is not serialized and is not a boundary against other code in the collector process.
+A dependency provenance value that is present and is not a non-empty string is malformed even when the provenance map carries a valid label for the same name. A missing dependency provenance may still use the mapped label.
 
-Dependency identities are compared only when both records name `arcf-host-prover-v1`. An unrecognized or disagreeing model does not establish a confirmed dependency mismatch. A mismatch of another recorded field, such as the candidate digest, can still be `stale`.
+These checks do not establish authenticity. They do not establish that the host environment was complete. A confirmed mismatch of another recorded field, such as the candidate digest, stays `stale`.
+
+The OpenShell 0.1.12 verification contract is written in `README.md` and `ARCF_Verification_Contract_Review.md`. No container, runtime-evidence reuse, or production authorization was added. The classifier does not require the release prover digest.
 
 ## Commands
 
@@ -26,9 +28,9 @@ Tests:
 python3 -m unittest assurance.test_replay assurance.test_validity assurance.test_collect -v
 ```
 
-Result on this machine: `Ran 101 tests in 0.488s` and `OK`. Failed: 0. Skipped: 0. Python 3.9.6, macOS 26.6.2, arm64.
+Result on this machine: `Ran 107 tests in 0.407s` and `OK`. Failed: 0. Skipped: 0. Python 3.9.6, macOS 26.6.2, arm64.
 
-The previous baseline was 91 passing tests. The difference is 10 regression tests in `assurance/test_collect.py`. One existing test now expects `exceeds_boundary` with exit 0 to stay unresolved. That is the corrected contract, not a change made to preserve the old count.
+The previous baseline was 101 passing tests. The difference is 6 regression tests in `assurance/test_collect.py`.
 
 Replay:
 
@@ -40,12 +42,12 @@ python3 -m assurance.replay
 
 ## Demonstrated limits
 
-The owner and root can clear `UF_IMMUTABLE`. The trust flag does not confine the collector process. The exit-code table is the 0.1.12 CLI contract, not a proof of the binary's build identity. The real OpenShell record stays `unresolved`. Runtime evidence is not reused. Original files in `cases/` were not edited.
+Structural agreement does not prove the prover binary is the v0.1.12 release artifact. The exit-code table does not prove it either. The saved OpenShell record stays `unresolved` because run-specific coverage, assumptions, and several host dependencies are not established. Runtime evidence is not reused. Original files in `cases/` were not edited.
 
 ## GitHub
 
 Repository: https://github.com/ChunkyMonkey11/ARCF
 
-Development branch: `dev/classifier-correctness-hardening`
+Development branch: `dev/verification-contract`
 
-`main` is not updated by this milestone. Implementation commit: `00e658ee97d9a793bd25324d6d6af214e0c21c6e`. This checkpoint records that SHA. The branch tip is the commit that adds this recorded SHA.
+`main` is not updated by this milestone. Base commit: `0eb9e2605f31bdfca42898b0e592bd0d3c4421f0`. Implementation commit: recorded by the following commit on this branch.
