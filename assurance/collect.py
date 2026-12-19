@@ -32,7 +32,9 @@ from assurance.evidence import (
     PROVENANCE_MISSING,
     PROVENANCE_REPORTED,
     PROVENANCE_REQUEST,
+    OUTCOME_EXIT_CODES,
     VERIFICATION_DEPENDENCY_MODEL,
+    outcome_exit_compatible,
     Dependency,
     VerificationEvidence,
     dump_evidence,
@@ -313,6 +315,11 @@ def interpret_prover_output(stdout, stderr, exit_code):
         json_exit = document.get("exit_code")
         if isinstance(exit_code, int) and isinstance(json_exit, int) and json_exit != exit_code:
             errors.append("prover JSON exit_code does not match the process exit code")
+        if outcome in OUTCOME_EXIT_CODES:
+            if not outcome_exit_compatible(outcome, exit_code):
+                errors.append("outcome and process exit code are incompatible")
+            if "exit_code" in document and not outcome_exit_compatible(outcome, json_exit):
+                errors.append("outcome and prover JSON exit_code are incompatible")
     return {
         "stdout": stdout_text,
         "stderr": stderr_text,

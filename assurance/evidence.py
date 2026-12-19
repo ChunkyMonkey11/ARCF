@@ -36,6 +36,20 @@ EXECUTION_BOUND = {
 COMPLETED_VERDICTS = {"within_boundary", "exceeds_boundary"}
 UNSUCCESSFUL_VERDICTS = {"error", "unsupported", "inconclusive"}
 
+# OpenShell Policy Prover 0.1.12 process exit codes.
+# Source: openshell-prover-cli README and result_envelope in
+# crates/openshell-prover-cli/src/main.rs at tag v0.1.12.
+# within_boundary is 0. exceeds_boundary is 1. error is 2.
+# unsupported is 3. inconclusive is 3, or 130 when the check is cancelled.
+# A nonzero exit is not itself an invalid result.
+OUTCOME_EXIT_CODES = {
+    "within_boundary": (0,),
+    "exceeds_boundary": (1,),
+    "error": (2,),
+    "unsupported": (3,),
+    "inconclusive": (3, 130),
+}
+
 # Statuses that do not identify a dependency. A matching status word is not an identity.
 UNRESOLVED_DEPENDENCY_STATUS = {"known_not_captured", "identified"}
 UNKNOWN_DEPENDENCY_STATUS = {"unknown"}
@@ -151,7 +165,14 @@ class VerificationEvidence:
 
     @property
     def trusted_local(self):
-        return bool(self._in_process_trust)
+        """True only for the boolean True set by this process.
+
+        The marker is omitted from saved JSON. Loading a file cannot set it.
+        It is not a boundary against other code running in this process:
+        anything that can construct this object can set the field.
+        """
+
+        return self._in_process_trust is True
 
 
 def evidence_document(evidence):
@@ -358,6 +379,8 @@ def classify_request(evidence, request):
     missing run-specific coverage, and incomplete environment dependencies
     stay unresolved. error, unsupported, and inconclusive are not success.
     exceeds_boundary can match and is still not an authorization.
+    Outcome provenance must be execution-bound. The exit code must be the
+    one OpenShell Policy Prover 0.1.12 assigns to that result.
     """
 
     if not isinstance(evidence, VerificationEvidence):
@@ -415,7 +438,7 @@ def classify_request(evidence, request):
             request.source,
             "recorded",
         )
-    if not evidence.integrity_ok:
+    if evidence.integrity_ok is not True:
         return _verdict(
             "unresolved",
             outcome,
@@ -491,6 +514,16 @@ def classify_request(evidence, request):
             request.source,
             basis,
         )
+    outcome_problem = _outcome_provenance_problem(evidence)
+    if outcome_problem:
+        return _verdict(
+            "unresolved",
+            outcome,
+            outcome_problem,
+            evidence.source,
+            request.source,
+            basis,
+        )
     if outcome in UNSUCCESSFUL_VERDICTS:
         return _verdict(
             "unresolved",
@@ -505,6 +538,15 @@ def classify_request(evidence, request):
             "unresolved",
             outcome,
             "no outcome recorded",
+            evidence.source,
+            request.source,
+            basis,
+        )
+    if not outcome_exit_compatible(outcome, evidence.exit_code):
+        return _verdict(
+            "unresolved",
+            outcome,
+            "outcome and exit code are incompatible",
             evidence.source,
             request.source,
             basis,
@@ -585,19 +627,33 @@ def _assumptions_or_mark(value):
 
 
 def _compare_dependencies(evidence, request, mismatches, missing):
-    """Compare dependency identities for the host prover model.
+    """Compare dependency identities when the model semantics are the same.
+
+    Identities are comparable only when both records use
+    arcf-host-prover-v1. Under that model, a digest role compares a
+    sha256 token and an absence role compares its explicit absence token.
+    A difference between those tokens is a confirmed mismatch.
+
+    A missing model, two different model ids, or any model this checker
+    does not know are not comparable. An identity difference in that case
+    is a gap, not a confirmed mismatch. Malformed digests, conflicting
+    identity and digest fields, and incomplete inventories are also gaps.
+    Another field with its own comparison, such as the candidate digest,
+    can still be stale.
 
     A match is one compared identity. It does not decide reusable.
-    Confirmed identity differences are mismatches. Missing, unknown,
-    malformed, duplicate, and untrusted records are gaps.
+    The completeness claim is not proof that the host was fully observed.
     """
 
     compared = False
+    comparable = _dependency_models_comparable(evidence, request)
     evidence_map, evidence_gaps, evidence_blocked = _inventory(getattr(evidence, "dependencies", None))
     request_map, request_gaps, request_blocked = _inventory(getattr(request, "dependencies", None))
     for gap in evidence_gaps + request_gaps:
         missing.append(gap)
-    if not _accepted_completeness(evidence) or not _accepted_completeness(request):
+    if not comparable:
+        missing.append("dependency model")
+    elif not _accepted_completeness(evidence) or not _accepted_completeness(request):
         missing.append("dependency completeness")
     if evidence_map is None or request_map is None:
         return False
@@ -623,10 +679,21 @@ def _compare_dependencies(evidence, request, mismatches, missing):
         if left_gap or right_gap:
             missing.append(left_gap or right_gap)
             continue
+        if not comparable:
+            continue
         compared = True
         if _dependency_identity(left) != _dependency_identity(right):
             mismatches.append("dependency " + name)
     return compared
+
+
+def _dependency_models_comparable(evidence, request):
+    """True when both sides name the one dependency model this checker knows."""
+
+    return (
+        getattr(evidence, "dependency_model", None) == VERIFICATION_DEPENDENCY_MODEL
+        and getattr(request, "dependency_model", None) == VERIFICATION_DEPENDENCY_MODEL
+    )
 
 
 def _accepted_completeness(record):
@@ -696,7 +763,10 @@ def _dependency_gap(item, kind, evidence):
     if kind == "absence":
         if item.status != "not_used_by_this_prover":
             return status_gap or "unresolved dependencies"
-        if _dependency_identity(item) != ABSENCE_IDENTITIES.get(item.name):
+        identity = _dependency_identity(item)
+        if identity == "malformed":
+            return "malformed dependencies"
+        if identity != ABSENCE_IDENTITIES.get(item.name):
             return "unresolved dependencies"
         return None
     return "unresolved dependencies"
@@ -728,17 +798,26 @@ def _dependency_provenance(evidence, item):
 
 
 def _dependency_identity(item):
-    digest = item.digest if isinstance(item.digest, str) else None
-    identity = item.identity if isinstance(item.identity, str) and item.identity.strip() != "" else None
-    if digest is not None and not _sha256(digest):
+    """Return the identity token, or malformed when the record disagrees with itself.
+
+    A non-string digest is malformed even when identity is a SHA-256 token.
+    Explicit absence keeps digest None and uses the absence token. An empty
+    identity is not a second representation, so a valid digest can stand alone.
+    """
+
+    raw_digest = item.digest
+    raw_identity = item.identity
+    if raw_digest is not None and (not isinstance(raw_digest, str) or not _sha256(raw_digest)):
         return "malformed"
-    if identity is not None and digest is not None and identity != "sha256:" + digest:
+    if raw_identity is None or (isinstance(raw_identity, str) and raw_identity.strip() == ""):
+        if raw_digest is not None:
+            return "sha256:" + raw_digest
+        return None
+    if not isinstance(raw_identity, str):
         return "malformed"
-    if identity is not None:
-        return identity
-    if digest is not None:
-        return "sha256:" + digest
-    return None
+    if raw_digest is not None and raw_identity != "sha256:" + raw_digest:
+        return "malformed"
+    return raw_identity
 
 
 def _digest_identity(identity):
@@ -746,10 +825,56 @@ def _digest_identity(identity):
 
 
 def _bound(evidence, field):
-    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else None
-    if provenance is None:
+    return _recorded_provenance(evidence, field) == "recorded"
+
+
+def _recorded_provenance(evidence, field):
+    """Classify one provenance entry without hashing a non-string value."""
+
+    provenance = getattr(evidence, "provenance", None)
+    if not isinstance(provenance, dict):
+        return "malformed"
+    if field not in provenance:
+        return "missing"
+    value = provenance[field]
+    if not isinstance(value, str):
+        return "malformed"
+    if value in EXECUTION_BOUND:
+        return "recorded"
+    return "unrecorded"
+
+
+def _outcome_provenance_problem(evidence):
+    """Return a reason when the original outcome is not available for reuse.
+
+    The recorded label has to be execution-bound. A saved prover document
+    that names a different result contradicts that record. Either one
+    blocks reuse. It does not by itself prove a historical mismatch.
+    """
+
+    state = _recorded_provenance(evidence, "parsed_outcome")
+    if state == "malformed":
+        return "malformed outcome provenance"
+    if state != "recorded":
+        return "missing outcome provenance"
+    document = getattr(evidence, "prover_document", None)
+    if isinstance(document, dict) and "result" in document:
+        if document.get("result") != evidence.parsed_outcome:
+            return "contradictory outcome provenance"
+    return None
+
+
+def outcome_exit_compatible(outcome, exit_code):
+    """True when OpenShell Policy Prover 0.1.12 documents this pair.
+
+    Boolean values are rejected. In Python True == 1, and that is not
+    the prover's exit code 1.
+    """
+
+    allowed = OUTCOME_EXIT_CODES.get(outcome)
+    if allowed is None or type(exit_code) is not int:
         return False
-    return provenance.get(field) in EXECUTION_BOUND
+    return exit_code in allowed
 
 
 def _sha256(value):

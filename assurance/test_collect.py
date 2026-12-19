@@ -412,8 +412,9 @@ class CollectedApplicabilityTests(unittest.TestCase):
             b"",
             0,
         )
-        self.assertEqual(error_output["parse_errors"], ())
         self.assertEqual(error_output["parsed_outcome"], "error")
+        self.assertIn("outcome and process exit code are incompatible", error_output["parse_errors"])
+        self.assertNotIn("within_boundary", error_output["parse_errors"])
         error = classify_request(
             _evidence(parsed_outcome="error", exit_code=0),
             _request(),
@@ -434,14 +435,16 @@ class CollectedApplicabilityTests(unittest.TestCase):
             0,
         )
         self.assertEqual(exceeds_output["parsed_outcome"], "exceeds_boundary")
+        self.assertIn("outcome and process exit code are incompatible", exceeds_output["parse_errors"])
         exceeds = classify_request(
             _evidence(parsed_outcome="exceeds_boundary", exit_code=0),
             _request(),
         )
         self.assertEqual(exceeds.outcome, "exceeds_boundary")
         self.assertNotEqual(exceeds.outcome, "within_boundary")
-        self.assertIn("not authorization", exceeds.reason)
-        self.assertNotEqual(exceeds.status, "within_boundary")
+        self.assertEqual(exceeds.status, "unresolved")
+        self.assertEqual(exceeds.reason, "outcome and exit code are incompatible")
+        self.assertNotEqual(exceeds.status, "reusable")
 
     def test_malformed_evidence_does_not_crash_or_authorize_reuse(self):
         """Fails if a non-evidence object crashes classify_request or becomes reusable."""
@@ -663,6 +666,238 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertEqual(unknown_status.status, "unresolved")
         self.assertIn("unknown dependencies", unknown_status.reason)
         self.assertNotEqual(unknown_status.status, "stale")
+
+    def test_missing_outcome_provenance_is_unresolved(self):
+        """Fails if a within_boundary string is reusable when its provenance was not recorded."""
+        missing = classify_request(
+            _evidence(provenance={"parsed_outcome": "missing"}),
+            _request(),
+        )
+        self.assertEqual(missing.status, "unresolved")
+        self.assertEqual(missing.reason, "missing outcome provenance")
+        self.assertNotEqual(missing.status, "reusable")
+        absent = _evidence()
+        absent.provenance = {
+            key: value for key, value in absent.provenance.items() if key != "parsed_outcome"
+        }
+        absent_verdict = classify_request(absent, _request())
+        self.assertEqual(absent_verdict.status, "unresolved")
+        self.assertNotEqual(absent_verdict.status, "reusable")
+        contradictory = classify_request(
+            _evidence(prover_document={"result": "exceeds_boundary"}),
+            _request(),
+        )
+        self.assertEqual(contradictory.status, "unresolved")
+        self.assertEqual(contradictory.reason, "contradictory outcome provenance")
+        self.assertEqual(contradictory.outcome, "within_boundary")
+        self.assertNotEqual(contradictory.status, "reusable")
+
+    def test_outcome_exit_code_mapping_gates_reuse(self):
+        """Fails if within_boundary is accepted with an unsupported exit code."""
+        invalid = interpret_prover_output(
+            json.dumps(
+                {
+                    "result": "within_boundary",
+                    "exit_code": 42,
+                    "check": "boundary",
+                    "coverage": None,
+                }
+            ).encode("utf-8"),
+            b"",
+            42,
+        )
+        self.assertEqual(invalid["parsed_outcome"], "within_boundary")
+        self.assertIn("outcome and process exit code are incompatible", invalid["parse_errors"])
+        self.assertIn("outcome and prover JSON exit_code are incompatible", invalid["parse_errors"])
+        rejected = classify_request(_evidence(exit_code=42), _request())
+        self.assertEqual(rejected.status, "unresolved")
+        self.assertEqual(rejected.reason, "outcome and exit code are incompatible")
+        self.assertEqual(rejected.outcome, "within_boundary")
+        self.assertNotEqual(rejected.status, "reusable")
+        exceeds_with_success_exit = classify_request(
+            _evidence(parsed_outcome="exceeds_boundary", exit_code=0),
+            _request(),
+        )
+        self.assertEqual(exceeds_with_success_exit.status, "unresolved")
+        self.assertEqual(exceeds_with_success_exit.outcome, "exceeds_boundary")
+        self.assertNotEqual(exceeds_with_success_exit.status, "reusable")
+
+    def test_completed_boundary_violation_keeps_its_exit_code(self):
+        """Fails if exceeds_boundary with exit 1 is rewritten or treated as authorization."""
+        interpreted = interpret_prover_output(
+            json.dumps(
+                {
+                    "result": "exceeds_boundary",
+                    "exit_code": 1,
+                    "check": "boundary",
+                    "coverage": None,
+                }
+            ).encode("utf-8"),
+            b"",
+            1,
+        )
+        self.assertEqual(interpreted["parsed_outcome"], "exceeds_boundary")
+        self.assertNotIn("outcome and process exit code are incompatible", interpreted["parse_errors"])
+        self.assertNotIn("outcome and prover JSON exit_code are incompatible", interpreted["parse_errors"])
+        verdict = classify_request(
+            _evidence(parsed_outcome="exceeds_boundary", exit_code=1),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "reusable")
+        self.assertEqual(verdict.outcome, "exceeds_boundary")
+        self.assertIn("not authorization", verdict.reason)
+        cancelled = interpret_prover_output(
+            json.dumps(
+                {
+                    "result": "inconclusive",
+                    "exit_code": 130,
+                    "check": "boundary",
+                    "coverage": None,
+                }
+            ).encode("utf-8"),
+            b"",
+            130,
+        )
+        self.assertEqual(cancelled["parsed_outcome"], "inconclusive")
+        self.assertNotIn("outcome and process exit code are incompatible", cancelled["parse_errors"])
+
+    def test_integer_dependency_digest_does_not_authorize_reuse(self):
+        """Fails if a valid identity string hides an integer digest."""
+        dependencies = []
+        for item in _complete_dependencies():
+            if item.name == "child_environment":
+                dependencies.append(
+                    Dependency(
+                        item.name,
+                        item.status,
+                        item.detail,
+                        123,
+                        item.identity,
+                        item.provenance,
+                    )
+                )
+            else:
+                dependencies.append(item)
+        verdict = classify_request(
+            _evidence(dependencies=tuple(dependencies)),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("malformed dependencies", verdict.reason)
+        self.assertNotIn("confirmed mismatch", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "stale")
+
+    def test_conflicting_dependency_identity_and_digest_are_unresolved(self):
+        """Fails if a valid identity is preferred over a different valid digest."""
+        dependencies = []
+        for item in _complete_dependencies():
+            if item.name == "child_environment":
+                dependencies.append(
+                    Dependency(
+                        item.name,
+                        "captured",
+                        "conflict",
+                        CANDIDATE,
+                        "sha256:" + OTHER,
+                        PROVENANCE_CAPTURED,
+                    )
+                )
+            else:
+                dependencies.append(item)
+        verdict = classify_request(
+            _evidence(dependencies=tuple(dependencies)),
+            _request(),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertIn("malformed dependencies", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotEqual(verdict.status, "stale")
+
+    def test_list_provenance_does_not_crash_the_classifier(self):
+        """Fails if a list-valued provenance field raises or authorizes reuse."""
+        cases = (
+            {"candidate_digest": ["not-a-provenance-label"]},
+            {"parsed_outcome": ["reported_by_prover"]},
+            {"boundary_digest": {"label": "captured"}},
+        )
+        for provenance in cases:
+            with self.subTest(provenance=provenance):
+                try:
+                    verdict = classify_request(_evidence(provenance=provenance), _request())
+                except (AttributeError, TypeError, ValueError) as error:
+                    self.fail(f"classify_request raised {error!r}")
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertNotEqual(verdict.status, "reusable")
+
+    def test_string_and_non_boolean_trust_flags_do_not_authorize_reuse(self):
+        """Fails if a truthy non-boolean trust or integrity flag is accepted."""
+        string_trust = classify_request(_evidence(_in_process_trust="false"), _request())
+        self.assertEqual(string_trust.status, "unresolved")
+        self.assertEqual(string_trust.reason, "evidence authenticity is not established")
+        self.assertNotEqual(string_trust.status, "reusable")
+        numeric_trust = classify_request(_evidence(_in_process_trust=1), _request())
+        self.assertEqual(numeric_trust.status, "unresolved")
+        self.assertEqual(numeric_trust.reason, "evidence authenticity is not established")
+        string_integrity = classify_request(_evidence(integrity_ok="false"), _request())
+        self.assertEqual(string_integrity.status, "unresolved")
+        self.assertEqual(string_integrity.reason, "snapshot integrity failed")
+        self.assertNotEqual(string_integrity.status, "reusable")
+        numeric_integrity = classify_request(_evidence(integrity_ok=1), _request())
+        self.assertEqual(numeric_integrity.status, "unresolved")
+        self.assertEqual(numeric_integrity.reason, "snapshot integrity failed")
+        true_string = classify_request(_evidence(_in_process_trust="true"), _request())
+        self.assertEqual(true_string.status, "unresolved")
+        self.assertNotEqual(true_string.status, "reusable")
+
+    def test_unknown_dependency_model_mismatch_is_not_stale(self):
+        """Fails if an unrecognized dependency model turns an identity difference into stale."""
+        changed = _complete_dependencies(env=OTHER)
+        unknown = classify_request(
+            _evidence(dependency_model="custom-solver-v0"),
+            _request(dependency_model="custom-solver-v0", dependencies=changed),
+        )
+        self.assertEqual(unknown.status, "unresolved")
+        self.assertIn("dependency model", unknown.reason)
+        self.assertNotIn("confirmed mismatch", unknown.reason)
+        self.assertNotEqual(unknown.status, "stale")
+        self.assertNotEqual(unknown.status, "reusable")
+        incompatible = classify_request(
+            _evidence(),
+            _request(dependency_model="custom-solver-v0", dependencies=changed),
+        )
+        self.assertEqual(incompatible.status, "unresolved")
+        self.assertNotIn("confirmed mismatch", incompatible.reason)
+        self.assertNotEqual(incompatible.status, "stale")
+        comparable = classify_request(_evidence(), _request(dependencies=changed))
+        self.assertEqual(comparable.status, "stale")
+        self.assertIn("dependency child_environment", comparable.reason)
+        self.assertNotEqual(comparable.status, "reusable")
+
+    def test_unknown_dependency_model_preserves_other_stale_comparisons(self):
+        """Fails if an unknown dependency model hides a recorded candidate mismatch."""
+        verdict = classify_request(
+            _evidence(dependency_model="custom-solver-v0"),
+            _request(dependency_model="custom-solver-v0", candidate_digest=OTHER),
+        )
+        self.assertEqual(verdict.status, "stale")
+        self.assertIn("candidate content", verdict.reason)
+        self.assertNotIn("dependency child_environment", verdict.reason)
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_explicit_absence_identities_remain_reusable(self):
+        """Fails if a supported absence identity is rejected as a malformed digest."""
+        verdict = classify_request(_evidence(), _request())
+        self.assertEqual(verdict.status, "reusable")
+        self.assertEqual(verdict.outcome, "within_boundary")
+        names = {item.name: item for item in _complete_dependencies()}
+        self.assertIsNone(names["sandbox_image"].digest)
+        self.assertEqual(names["sandbox_image"].identity, ABSENCE_IDENTITIES["sandbox_image"])
+        self.assertIsNone(names["gateway_configuration"].digest)
+        self.assertEqual(
+            names["gateway_configuration"].identity,
+            ABSENCE_IDENTITIES["gateway_configuration"],
+        )
 
 
 def _request(**overrides):

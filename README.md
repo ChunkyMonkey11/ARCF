@@ -12,9 +12,9 @@ ARCF replays the files in `cases/`. It does not start a sandbox. Replay does not
 
 The applicability verdict is separate from the prover outcome:
 
-- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, and the outcome is `within_boundary` or `exceeds_boundary`.
-- `stale` means a recorded value on both sides does not match, including a dependency identity.
-- `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, or the outcome cannot be reused.
+- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, the outcome provenance is execution-bound, and the outcome is `within_boundary` or `exceeds_boundary` with the exit code OpenShell Policy Prover 0.1.12 documents for that result. `exceeds_boundary` remains evidence of a violation. It is not authorization.
+- `stale` means a recorded value on both sides does not match. A dependency identity counts only when both records use `arcf-host-prover-v1`.
+- `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, the outcome and exit code disagree, or the outcome cannot be reused.
 
 Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence. A saved JSON file does not become trusted because its digests are well formed. The real OpenShell collection remains `unresolved`: run-specific coverage, assumptions, and several host dependencies are not established.
 
@@ -59,9 +59,11 @@ The host model id is `arcf-host-prover-v1`. A complete inventory contains each o
 | `sandbox_image` | `absent:sandbox_image:check-has-no-image-argument` |
 | `gateway_configuration` | `absent:gateway_configuration:check-has-no-gateway-argument` |
 
-The classifier compares those identity strings. Equal status labels are not a match. A different identity on both sides is `stale`. A missing name, an unknown status, a `known_not_captured` status, a duplicate, a conflict, or a malformed record is `unresolved`. Provenance outside `captured`, `reported_by_prover`, and `derived` is untrusted and is not a confirmed mismatch.
+The classifier compares those identity strings only when both the evidence and the request name `arcf-host-prover-v1`. Equal status labels are not a match. Under that model, a different identity on both sides is `stale`. A missing model, a different model, or an unrecognized model is not comparable: an identity difference there is `unresolved`, not `stale`. A missing name, an unknown status, a `known_not_captured` status, a duplicate, a conflict, or a malformed record is `unresolved`. A digest that is not a SHA-256 string is malformed even when `identity` contains a well-formed `sha256:` token. Two different representations of the same dependency do not match. Digest `None` with an absence token in the table remains a valid absence. Provenance outside `captured`, `reported_by_prover`, and `derived` is untrusted and is not a confirmed mismatch.
 
-Completeness requires the model id and the exact claim `complete-for-arcf-host-prover-v1` on the evidence and on the request, plus an inventory that satisfies the table. An empty inventory, a missing inventory, `true`, or any other claim does not authorize reuse. A matching inventory does not authorize reuse while coverage, assumptions, or another required field is missing.
+A candidate, boundary, or prover mismatch can still be `stale` when the dependency model is unknown. That staleness comes from the field that was compared, not from the dependency inventory.
+
+Completeness requires the model id and the exact claim `complete-for-arcf-host-prover-v1` on the evidence and on the request, plus an inventory that satisfies the table. An empty inventory, a missing inventory, `true`, or any other claim does not authorize reuse. The claim is not proof that the host environment was fully observed. A matching inventory does not authorize reuse while coverage, assumptions, outcome provenance, or another required field is missing.
 
 Names outside the table, including `transitive_dynamic_libraries` and `other_files_opened_by_the_prover`, stay unknown. The installed prover's direct libraries are shared-cache paths that do not open, so the real record is `incomplete`.
 
@@ -97,6 +99,10 @@ Formal reuse requires all of these on the evidence record and on the subject rec
 7. One outcome field, either `result` or `outcome`.
 
 A prover name and version are not a prover identity. A recorded digest string is not authenticated. The check accepts the character form. It does not hash a known file or a known binary. The SHA-256 of a saved file computed during replay is established provenance. It is not the digest bound to the historical verification. `error`, `unsupported`, and `inconclusive` are not successful verification.
+
+Collected evidence has a separate check in `classify_request`. Reuse also requires execution-bound provenance for `parsed_outcome` (`captured`, `reported_by_prover`, or `derived`). A missing label, a non-string label, or a saved prover document whose `result` differs from `parsed_outcome` stays `unresolved`. For OpenShell Policy Prover 0.1.12 the process exit code must be 0 for `within_boundary`, 1 for `exceeds_boundary`, 2 for `error`, 3 for `unsupported`, and 3 or 130 for `inconclusive`. Exit 130 is cancellation. Any other pairing is `unresolved`. The outcome text is not rewritten to match the exit code. `exceeds_boundary` with exit 1 can be `reusable` and is still not authorization.
+
+`_in_process_trust` and `integrity_ok` authorize nothing unless the value is the boolean `True`. The strings `"false"` and `"true"` do not. The trust field is not saved, and loading JSON does not set it. It is not a boundary against other code in the same process. A non-string provenance value, including a list, is malformed and does not raise out of `classify_request`.
 
 Runtime applicability requires a recorded sandbox id and a recorded policy generation on both records. A sandbox name is not that identity. An established sandbox id or policy generation does not confirm a mismatch. When both recorded values match, the verdict stays `unresolved` with the reason `runtime evidence is not reused`.
 
@@ -145,10 +151,15 @@ The provider and network experiments were run on OpenShell 0.1.12. This reposito
 - A prover digest is the hash of the executed copy. It is not a publisher signature.
 - The real OpenShell record does not justify dependency completeness. `actual_coverage` and assumptions stay missing, so that record is not `reusable`.
 - Snapshot protection is the macOS user-immutable flag. This collector does not implement another operating system.
+- The in-process trust flag does not confine code that can construct a `VerificationEvidence` object.
+- The exit-code table is the documented 0.1.12 CLI contract. It does not prove that the executed binary is that build.
+- An unrecognized dependency model does not confirm a dependency mismatch, and it does not authorize reuse.
 
 ## Next milestone
 
-The next milestone is to establish run-specific coverage and prover-reported assumptions, and to identify the dyld shared cache without treating `coverage.domains` as the coverage of one run. It is not started. A container is not part of that step.
+The next milestone is a version-specific OpenShell verification contract for the prover that collection actually runs. It is not started. It does not add a container, remote attestation, or a new verifier.
+
+The contract has to name the exact prover version and build identity, the result and exit-code semantics that build supports, the coverage it guarantees and the conditions it leaves unsupported, the assumptions it requires, the execution dependencies that can change the result, and the fields a collected record must carry so a later check can associate that record with those guarantees. `prover_version` is not that identity. `coverage.domains` is not run-specific coverage. The current real run stays `unresolved` until those conditions are established.
 
 ## What is here
 
@@ -253,4 +264,6 @@ OpenShell 0.1.12 is installed with Homebrew. The local gateway uses the Docker d
 
 ## Recorded
 
-The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. The evidence-validity rules above are implemented. Reliable live evidence collection is the next milestone. It is not started.
+The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. The evidence-validity rules above are implemented.
+
+Formal evidence collection is implemented. `assurance/collect.py` snapshots the policies and the prover, runs that protected copy, and writes `evidence.json`. The saved OpenShell 0.1.12 run of that collector is `unresolved` because run-specific coverage, assumptions, and several host dependencies are not established. Live runtime evidence collection is not implemented. The sandbox observations in `cases/` are historical files. Replay reads them. It does not start a sandbox, and runtime evidence is not reused.

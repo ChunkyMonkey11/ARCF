@@ -1,26 +1,22 @@
 # ARCF development checkpoint
 
-This checkpoint records the prover-identity and dependency milestone on `dev/prover-identity-and-dependencies`. The branch was not merged into `main`.
+This checkpoint records the classifier-correctness milestone on `dev/classifier-correctness-hardening`. The branch was not merged into `main`.
 
-The previous checkpoint on `dev/evidence-validity` closed the historical evidence-validity rules. This file replaces that checkpoint in the working tree. The previous text remains on that branch.
+The previous checkpoint on `dev/prover-identity-and-dependencies` closed protected prover identity and the host dependency inventory. This file replaces that checkpoint in the working tree. The previous text remains on that branch.
 
 ## What this milestone implements
 
-`assurance/collect.py` copies the resolved prover into the snapshot directory, sets `UF_IMMUTABLE` on that copy, hashes the copy, and uses the copy for `--version` and for `check`. The discovered path and the original resolved path are stored separately. They are not executed. If the snapshot cannot be locked, collection raises `SnapshotError` and does not start the original executable.
+`classify_request` no longer treats a `within_boundary` string as reusable when `parsed_outcome` provenance is missing, malformed, or contradicted by the saved prover document.
 
-`assurance/evidence.py` compares dependency identities for the model `arcf-host-prover-v1`. The accepting completeness claim is the string `complete-for-arcf-host-prover-v1`. An empty inventory, a missing inventory, and a boolean completeness flag do not authorize reuse. A matching identity does not authorize reuse while another required field is missing. Confirmed identity differences are `stale`. Unknown, missing, malformed, duplicate, conflicting, and untrusted dependency records are `unresolved`.
+OpenShell Policy Prover 0.1.12 exit codes are checked in `interpret_prover_output` and in `classify_request`. `within_boundary` requires exit 0. `exceeds_boundary` requires exit 1. `error` requires exit 2. `unsupported` requires exit 3. `inconclusive` requires exit 3, or 130 when the check is cancelled. A completed `exceeds_boundary` result with exit 1 can still be `reusable`, and it remains evidence of a violation. The outcome text is not rewritten.
 
-The real OpenShell 0.1.12 run stays `unresolved`. `reported_coverage` is the static domain list. `actual_coverage` is missing. Assumptions are missing. Direct shared libraries are `known_not_captured`. Transitive libraries and other files the prover may open are `unknown`. The completeness claim on that record is `incomplete`.
+A dependency digest must be a SHA-256 string or be absent. An integer digest is malformed even when `identity` is a valid `sha256:` token. Conflicting digest and identity strings are malformed. Explicit absence identities, with digest `None` and the model absence token, still match.
 
-## Module responsibilities
+Non-string provenance values are rejected before membership tests. `classify_request` returns `unresolved` instead of raising `TypeError`.
 
-- `assurance/replay.py` loads `cases/` and does not rewrite those files.
-- `assurance/tracker.py` classifies historical formal and runtime records.
-- `assurance/evidence.py` holds `VerificationRequest`, `VerificationEvidence`, and `classify_request`.
-- `assurance/collect.py` captures protected snapshots and runs one prover execution.
-- `assurance/test_replay.py` checks the saved cases.
-- `assurance/test_validity.py` checks synthetic historical evidence.
-- `assurance/test_collect.py` checks snapshots, dependency comparison, and malformed inputs.
+`_in_process_trust` and `integrity_ok` must be the boolean `True`. The trust field is not serialized and is not a boundary against other code in the collector process.
+
+Dependency identities are compared only when both records name `arcf-host-prover-v1`. An unrecognized or disagreeing model does not establish a confirmed dependency mismatch. A mismatch of another recorded field, such as the candidate digest, can still be `stale`.
 
 ## Commands
 
@@ -30,9 +26,9 @@ Tests:
 python3 -m unittest assurance.test_replay assurance.test_validity assurance.test_collect -v
 ```
 
-Result: `Ran 91 tests in 0.179s` and `OK`. Failed: 0. Skipped: 0.
+Result on this machine: `Ran 101 tests in 0.488s` and `OK`. Failed: 0. Skipped: 0. Python 3.9.6, macOS 26.6.2, arm64.
 
-The previous baseline was 80 passing tests. The difference is 11 tests: protected executable replacement, symlink prover refusal, no fallback to the original executable, empty inventories, a missing model role, a changed dependency identity, matching dependencies that still lack assumptions, duplicate and conflicting records, malformed requests and dependencies, an untrusted completeness claim, and an unknown dependency.
+The previous baseline was 91 passing tests. The difference is 10 regression tests in `assurance/test_collect.py`. One existing test now expects `exceeds_boundary` with exit 0 to stay unresolved. That is the corrected contract, not a change made to preserve the old count.
 
 Replay:
 
@@ -42,22 +38,14 @@ python3 -m assurance.replay
 
 21 findings. `modified case files: 0`. Applicability from `load_report`: 385 unresolved, 0 reusable, 0 stale. Basis `recorded` 361 and `missing` 24. These counts match the previous baseline. `git diff -- cases/` produced no output.
 
-Protected OpenShell run:
-
-```sh
-python3 -m assurance.collect --destination collection/prover-identity/within
-```
-
-OpenShell 0.1.12. `argv[0]` was `prover.snapshot`. The recorded digest matched the SHA-256 of that file and was `c8028d3cfb6c93f2d3fd0422516208834896eedbda6c00eac17f1c030dd68c9b`. The original Cellar path was not in `argv`. The prover returned `within_boundary`, exit 0. Applicability was `unresolved`. `actual_coverage` stayed null. Assumptions stayed null.
-
 ## Demonstrated limits
 
-The owner and root can clear `UF_IMMUTABLE`. The executed path is the snapshot path, not a held file descriptor. The dyld file digest does not identify the shared cache. A matching hash is not publisher authentication. Reloading `evidence.json` clears in-process trust. The static coverage list is not run-specific coverage.
+The owner and root can clear `UF_IMMUTABLE`. The trust flag does not confine the collector process. The exit-code table is the 0.1.12 CLI contract, not a proof of the binary's build identity. The real OpenShell record stays `unresolved`. Runtime evidence is not reused. Original files in `cases/` were not edited.
 
 ## GitHub
 
 Repository: https://github.com/ChunkyMonkey11/ARCF
 
-Development branch: `dev/prover-identity-and-dependencies`
+Development branch: `dev/classifier-correctness-hardening`
 
-`main` is not updated by this milestone. Implementation commit: `b31291a3f5b6b13e25e99d0067501eb3d5a431f9`. This checkpoint records that SHA. The branch tip is the commit that adds this recorded SHA.
+`main` is not updated by this milestone. The implementation commit SHA is recorded in `ARCF_Classifier_Correctness_Hardening_Review.md` after that commit exists.
