@@ -3558,7 +3558,7 @@ Branch: `dev/classifier-correctness-hardening`.
 
 `main` at the start of this work: `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This work does not merge into `main`.
 
-Push confirmation is recorded after `git push -u origin dev/classifier-correctness-hardening`.
+Push confirmation: `git push -u origin dev/classifier-correctness-hardening` completed. GitHub stored the new branch. The remote accepted `00e658ee97d9a793bd25324d6d6af214e0c21c6e` and `c49bdafa9ab7b0233e5c99fb639e9573eecdc0d3`. `origin/main` stayed at `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This sentence is committed after that push. The branch was not merged.
 
 Excluded from the commit:
 
