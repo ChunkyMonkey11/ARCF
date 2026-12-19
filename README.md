@@ -82,6 +82,8 @@ assurance/test_replay.py      checks against the saved cases
 assurance/test_validity.py    synthetic historical checks
 assurance/test_collect.py     snapshot and dependency checks
 agent.md                      working rules for the next change
+ARCF_Formal_Evidence_Contract_Design.md
+                              design for a formal evidence contract; not implemented
 ```
 
 ## Evidence validity
@@ -177,9 +179,15 @@ A collected record can be tied to this contract only when its prover digest is t
 
 A controlled container is not required to run this check. The CLI reads two local files and does not contact a gateway. A container would not answer the image questions the model already refuses. A controlled environment would be required for a claim this contract does not make: that a live sandbox enforced the candidate.
 
+## Formal evidence contract
+
+`ARCF_Formal_Evidence_Contract_Design.md` is a design on `dev/formal-evidence-contract`. The classifier does not implement it. A synthetic in-process record can still be `reusable` when the prover document is missing, empty, or not an object, when the document schema version is not the integer `1`, or when the prover version disagrees with the document. A digest that is not the release digest still reaches the 0.1.12 exit table when the request names that same digest. The saved OpenShell collection stays `unresolved`. The design does not authorize runtime reuse or a production gate.
+
+The OpenShell 0.1.12 reading above is research. It is not yet a registry the classifier consults.
+
 ## What remains a choice
 
-The contract is written. It is not a production gate. The next choice is whether a later check should refuse any collected record whose prover digest is not the release digest above. That choice is not this change.
+The design is waiting for review. Implementation of that contract is the step after the design is accepted. It is not this change.
 
 ## What is here
 
