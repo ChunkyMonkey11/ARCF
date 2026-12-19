@@ -220,7 +220,9 @@ Base: `0eb9e2605f31bdfca42898b0e592bd0d3c4421f0` on `dev/classifier-correctness-
 
 `main`: `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This work does not merge into `main`.
 
-Implementation commit: `594257e2e41fa57fa35d9c1fede9ad692b703c26`. This review records that SHA in the following commit. The branch tip of that commit is the tip until the push.
+Implementation commit: `594257e2e41fa57fa35d9c1fede9ad692b703c26`. The commit that records this SHA is `69a353336a6c7ff87fb32c1134520ad448901721`.
+
+Push confirmation: `git push -u origin dev/verification-contract` completed. GitHub stored the new branch. The remote accepted `594257e2e41fa57fa35d9c1fede9ad692b703c26` and `69a353336a6c7ff87fb32c1134520ad448901721`. `origin/main` stayed at `edc8790d4bbb5172e0246aeb8e37e2fb185e5aec`. This sentence is committed after that push. The branch was not merged.
 
 Excluded from the commit:
 
