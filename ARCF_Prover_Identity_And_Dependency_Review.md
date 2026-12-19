@@ -5547,7 +5547,7 @@ Development branch: `dev/prover-identity-and-dependencies`
 
 Branch URL: https://github.com/ChunkyMonkey11/ARCF/tree/dev/prover-identity-and-dependencies
 
-Implementation commit: `IMPLEMENTATION_SHA`
+Implementation commit: `b31291a3f5b6b13e25e99d0067501eb3d5a431f9`
 
 `main` is not modified by this branch. The branch is not merged.
 

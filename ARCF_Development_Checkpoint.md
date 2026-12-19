@@ -60,4 +60,4 @@ Repository: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/prover-identity-and-dependencies`
 
-`main` is not updated by this milestone. The commit SHA is recorded in `ARCF_Prover_Identity_And_Dependency_Review.md` after the implementation commit.
+`main` is not updated by this milestone. Implementation commit: `b31291a3f5b6b13e25e99d0067501eb3d5a431f9`. This checkpoint records that SHA. The branch tip is the commit that adds this recorded SHA.
