@@ -3552,7 +3552,7 @@ The deliverable is the contract text and a test that the saved 0.1.12 collection
 
 Base: `0fdedec605cf6200ce281818e27370dec504a74c` on `dev/prover-identity-and-dependencies`. That commit was `HEAD` when this branch was created. No later commit existed on the branch.
 
-Implementation commit: recorded in the follow-up commit that writes this SHA into this file and into the checkpoint.
+Implementation commit: `00e658ee97d9a793bd25324d6d6af214e0c21c6e`. This review records that SHA in the following commit. The branch tip of that commit is the tip until the push confirmation commit.
 
 Branch: `dev/classifier-correctness-hardening`.
 

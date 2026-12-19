@@ -48,4 +48,4 @@ Repository: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/classifier-correctness-hardening`
 
-`main` is not updated by this milestone. The implementation commit SHA is recorded in `ARCF_Classifier_Correctness_Hardening_Review.md` after that commit exists.
+`main` is not updated by this milestone. Implementation commit: `00e658ee97d9a793bd25324d6d6af214e0c21c6e`. This checkpoint records that SHA. The branch tip is the commit that adds this recorded SHA.
