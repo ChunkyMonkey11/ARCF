@@ -2,7 +2,7 @@
 
 This review records the corrective commit on `dev/contract-validation`. It starts from implementation commit `e3990905cb9e03b07adec64ace899f698b48242e` and the checkpoint commit `c0b07a4a64fcda38b9928fb3e67835097b3ab082`. The branch is not merged into `main`.
 
-The corrective implementation SHA is recorded in the checkpoint commit that follows the code commit. The archive SHA is the SHA-256 of `git archive` of the branch tip and is reported with the delivery. Writing that archive hash back into the tree would change the archive.
+Corrective implementation commit: `237e8d3ff514a7f6fbd15e8ddede3a746c26fbe4`. The archive SHA is the SHA-256 of `git archive` of the branch tip after this checkpoint commit. It is reported with the delivery. Writing that archive hash back into the tree would change the archive.
 
 ## What changed
 

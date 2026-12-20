@@ -2,7 +2,7 @@
 
 This checkpoint records the contract-validation corrective review on `dev/contract-validation`. The branch was not merged into `main`.
 
-The previous checkpoint on this branch recorded implementation commit `e3990905cb9e03b07adec64ace899f698b48242e`. That commit selected a verification contract by the executed prover digest. This checkpoint records the corrective commit that follows it. The implementation SHA is filled in by the commit that records this checkpoint.
+The previous checkpoint on this branch recorded implementation commit `e3990905cb9e03b07adec64ace899f698b48242e`. That commit selected a verification contract by the executed prover digest. This checkpoint records corrective commit `237e8d3ff514a7f6fbd15e8ddede3a746c26fbe4`.
 
 ## What this milestone establishes
 
@@ -42,4 +42,4 @@ Repository: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/contract-validation`
 
-`main` is not updated by this milestone. The previous implementation commit is `e3990905cb9e03b07adec64ace899f698b48242e`. The corrective implementation commit is recorded with this checkpoint.
+`main` is not updated by this milestone. The previous implementation commit is `e3990905cb9e03b07adec64ace899f698b48242e`. Corrective implementation commit: `237e8d3ff514a7f6fbd15e8ddede3a746c26fbe4`.
