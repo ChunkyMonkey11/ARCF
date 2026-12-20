@@ -77,10 +77,11 @@ Changed against `d8d316a`:
 ## 4. Git history
 
 ```
+e399090 Select collected formal evidence by the executed prover digest.
 d8d316a Record the formal evidence contract before changing the validity engine.
 1dcab77 Record the push of the verification-contract branch.
 69a3533 Record the verification-contract implementation commit in the checkpoint and review.
 594257e Reject incoherent collected records at the classifier boundary.
 ```
 
-Branch `dev/contract-validation` was created from `d8d316a`. `main` is `edc8790` and was not updated. Untracked files from earlier milestones (`ARCF-verification-contract.zip`, the older review markdown files, and `explorer/`) are not part of this commit. `ARCF-contract-validation.zip` is a `git archive` of this branch after the commit, and it is not stored in git.
+Branch `dev/contract-validation` was created from `d8d316a`. The implementation commit is `e3990905cb9e03b07adec64ace899f698b48242e`. `main` is `edc8790` and was not updated. Untracked files from earlier milestones (`ARCF-verification-contract.zip`, the older review markdown files, and `explorer/`) are not part of this commit. `ARCF-contract-validation.zip` is a `git archive` of this branch and is not stored in git.

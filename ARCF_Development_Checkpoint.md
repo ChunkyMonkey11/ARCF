@@ -42,4 +42,4 @@ Repository: https://github.com/ChunkyMonkey11/ARCF
 
 Development branch: `dev/contract-validation`
 
-`main` is not updated by this milestone. Parent of the implementation: `d8d316a` (`Record the formal evidence contract before changing the validity engine.`).
+`main` is not updated by this milestone. Implementation commit: `e3990905cb9e03b07adec64ace899f698b48242e`. Parent: `d8d316a` (`Record the formal evidence contract before changing the validity engine.`).
