@@ -12,8 +12,19 @@ import json
 import re
 from dataclasses import dataclass, field
 
-from assurance.contracts import DEFAULT_CONTRACTS, contract_for_digest
-from assurance.strictjson import DuplicateJsonKey, loads_strict
+from assurance.contracts import (
+    DEFAULT_CONTRACTS,
+    REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+    ContractAcceptanceRequirements,
+    verified_contract_for_digest,
+)
+from assurance.strictjson import (
+    DuplicateJsonKey,
+    NonstandardJsonConstant,
+    contains_nonstandard_json,
+    loads_strict,
+    typed_equal,
+)
 from assurance.tracker import Applicability, Missing, _assumption_value, _coverage_value
 
 EVIDENCE_SCHEMA_VERSION = 1
@@ -94,7 +105,24 @@ class VerificationRequest:
     dependencies: object = None
     dependency_model: object = None
     dependency_completeness: object = None
+    contract_acceptance: object = None
     source: str = ""
+
+
+@dataclass(frozen=True)
+class ContractAcceptance:
+    """One explicit acceptance of one contract revision.
+
+    fingerprint names the revision. claim_scope is one string. The two
+    assumption tuples are the trusted-host and collector statements the
+    requester accepts. None is not an acceptance. A sequence of these
+    objects is ambiguous.
+    """
+
+    fingerprint: object
+    claim_scope: object
+    trusted_host: object
+    collector: object
 
 
 @dataclass(frozen=True)
@@ -444,7 +472,13 @@ def classify_request(evidence, request, contracts=None):
     exceeds_boundary can match and is still not an authorization.
     Outcome provenance must be execution-bound. The exit code must be a
     reusable row of the selected contract. The original prover document
-    must be the captured stdout. schema_version must be an int.
+    must be the captured stdout under typed equality. schema_version must
+    be an int. A complete five-role inventory is not dependency closure.
+    Closure is a separate contract requirement. Reuse also requires one
+    explicit acceptance of the selected fingerprint, claim scope, and
+    trusted-host and collector assumptions. None in coverage or
+    assumptions is not that acceptance. The registry checks are internal
+    consistency checks. They do not authenticate a publisher.
     parse_errors must be a sequence of strings, and an empty sequence is
     the only sequence that can continue. These checks are structural.
     They do not establish authenticity or environmental completeness.
@@ -581,7 +615,16 @@ def classify_request(evidence, request, contracts=None):
             basis,
         )
     registry = DEFAULT_CONTRACTS if contracts is None else contracts
-    selected = contract_for_digest(evidence.prover_digest, registry)
+    selected, registry_problem = verified_contract_for_digest(evidence.prover_digest, registry)
+    if registry_problem:
+        return _verdict(
+            "unresolved",
+            outcome,
+            registry_problem,
+            evidence.source,
+            request.source,
+            basis,
+        )
     if selected is None:
         return _verdict(
             "unresolved",
@@ -659,6 +702,28 @@ def classify_request(evidence, request, contracts=None):
                 basis,
                 selected,
             )
+    closure_problem = _dependency_closure_problem(selected)
+    if closure_problem:
+        return _contract_verdict(
+            "unresolved",
+            outcome,
+            closure_problem,
+            evidence,
+            request,
+            basis,
+            selected,
+        )
+    acceptance_problem = _contract_acceptance_problem(request, selected, registry)
+    if acceptance_problem:
+        return _contract_verdict(
+            "unresolved",
+            outcome,
+            acceptance_problem,
+            evidence,
+            request,
+            basis,
+            selected,
+        )
     reason = (
         "recorded formal inputs match; contract "
         + selected.contract_id
@@ -1028,13 +1093,17 @@ def _stdout_document_problem(stdout, document):
 
     if not isinstance(stdout, str):
         return "prover document is not the captured stdout"
+    if contains_nonstandard_json(document):
+        return "prover document contains a non-standard JSON constant"
     try:
         parsed = loads_strict(stdout)
     except DuplicateJsonKey:
         return "prover document contains duplicate keys"
+    except NonstandardJsonConstant:
+        return "prover document contains a non-standard JSON constant"
     except (ValueError, TypeError):
         return "prover document is not the captured stdout"
-    if parsed != document:
+    if contains_nonstandard_json(parsed) or not typed_equal(parsed, document):
         return "prover document is not the captured stdout"
     return None
 
@@ -1189,10 +1258,88 @@ def _contract_result_problem(contract, outcome, exit_code):
 
 
 def _static_request_scope(request):
+    """Missing coverage and assumptions are not observations.
+
+    They are also not acceptance of the contract. Acceptance is a
+    separate request field.
+    """
+
     if request.required_coverage is not None:
         return "request coverage is outside the recognized contract"
     if request.assumptions is not None:
         return "request assumptions are outside the recognized contract"
+    return None
+
+
+def _dependency_closure_problem(contract):
+    """Return a reason when the contract does not close its dependencies.
+
+    The five-role inventory is schema completeness. It is checked earlier.
+    This requirement is the contract's own reuse eligibility. An empty
+    not_identified tuple satisfies dependency_closure. Any named material
+    dependency that the contract leaves unidentified does not.
+    """
+
+    if contract.reuse_eligibility != REUSE_REQUIRES_DEPENDENCY_CLOSURE:
+        return "contract reuse is not eligible"
+    unidentified = contract.dependencies.not_identified
+    if not isinstance(unidentified, tuple):
+        return "unidentified material dependencies"
+    if unidentified:
+        return "unidentified material dependencies: " + ", ".join(unidentified)
+    return None
+
+
+def _contract_acceptance_problem(request, selected, registry):
+    """Return a reason when the request does not accept this revision.
+
+    None is missing. More than one acceptance, or a claim scope that is
+    not one string, is ambiguous. A fingerprint or assumption tuple that
+    is not this contract's published acceptance is incompatible.
+    """
+
+    acceptance = getattr(request, "contract_acceptance", None)
+    if acceptance is None:
+        return "contract acceptance is missing"
+    if isinstance(acceptance, (tuple, list)):
+        if len(acceptance) == 0:
+            return "contract acceptance is missing"
+        return "contract acceptance is ambiguous"
+    if not isinstance(acceptance, ContractAcceptance):
+        return "contract acceptance is incompatible"
+    if isinstance(acceptance.fingerprint, (tuple, list)) or isinstance(acceptance.claim_scope, (tuple, list)):
+        return "contract acceptance is ambiguous"
+    if isinstance(acceptance.trusted_host, (tuple, list)) and not isinstance(acceptance.trusted_host, tuple):
+        return "contract acceptance is ambiguous"
+    if isinstance(acceptance.collector, (tuple, list)) and not isinstance(acceptance.collector, tuple):
+        return "contract acceptance is ambiguous"
+    if (
+        not isinstance(acceptance.fingerprint, str)
+        or not isinstance(acceptance.claim_scope, str)
+        or acceptance.fingerprint == ""
+        or acceptance.claim_scope == ""
+        or not isinstance(acceptance.trusted_host, tuple)
+        or not isinstance(acceptance.collector, tuple)
+    ):
+        return "contract acceptance is incompatible"
+    requirements = selected.acceptance
+    if not isinstance(requirements, ContractAcceptanceRequirements):
+        return "contract acceptance is incompatible"
+    matches = [
+        contract
+        for contract in registry
+        if isinstance(contract.fingerprint, str) and contract.fingerprint == acceptance.fingerprint
+    ]
+    if len(matches) > 1:
+        return "contract acceptance is ambiguous"
+    if len(matches) != 1 or matches[0].fingerprint != selected.fingerprint:
+        return "contract acceptance is incompatible"
+    if (
+        acceptance.claim_scope != requirements.claim_scope
+        or acceptance.trusted_host != requirements.trusted_host
+        or acceptance.collector != requirements.collector
+    ):
+        return "contract acceptance is incompatible"
     return None
 
 

@@ -22,7 +22,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
-from assurance.strictjson import DuplicateJsonKey, loads_strict
+from assurance.strictjson import DuplicateJsonKey, NonstandardJsonConstant, loads_strict
 from assurance.evidence import (
     ABSENCE_IDENTITIES,
     COLLECTOR_VERSION,
@@ -280,6 +280,8 @@ def interpret_prover_output(stdout, stderr, exit_code):
             document = loads_strict(stdout_text)
         except DuplicateJsonKey:
             errors.append("duplicate JSON key")
+        except NonstandardJsonConstant:
+            errors.append("stdout contains a non-standard JSON constant")
         except json.JSONDecodeError:
             errors.append("stdout is not JSON")
     if document is not None and not isinstance(document, dict):

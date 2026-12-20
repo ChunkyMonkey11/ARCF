@@ -1,6 +1,8 @@
 # ARCF contract-validation corrective review
 
-This review records the corrective commit on `dev/contract-validation`. It starts from implementation commit `e3990905cb9e03b07adec64ace899f698b48242e` and the checkpoint commit `c0b07a4a64fcda38b9928fb3e67835097b3ab082`. The branch is not merged into `main`.
+This review records the corrective commits on `dev/contract-validation`. It starts from implementation commit `e3990905cb9e03b07adec64ace899f698b48242e` and the checkpoint commit `c0b07a4a64fcda38b9928fb3e67835097b3ab082`. The branch is not merged into `main`.
+
+The reusable release example later in this file describes the tree at corrective commit `237e8d3ff514a7f6fbd15e8ddede3a746c26fbe4`. Section "Closure and acceptance" supersedes it. The default OpenShell contract is not reusable while `dyld_shared_cache` is unidentified.
 
 Corrective implementation commit: `237e8d3ff514a7f6fbd15e8ddede3a746c26fbe4`. The archive SHA is the SHA-256 of `git archive` of the branch tip after this checkpoint commit. It is reported with the delivery. Writing that archive hash back into the tree would change the archive.
 
@@ -101,3 +103,70 @@ These limits are unchanged.
 - The digest of the prover file does not identify the dyld shared cache. Completeness under `arcf-host-prover-v1` does not close that gap.
 - The collector user and root can clear `UF_IMMUTABLE`. The in-process trust flag does not confine other code in the same process.
 - No new prover execution was collected for this review. The corrective tests do not turn the saved OpenShell run into reusable evidence.
+
+## Closure and acceptance
+
+This section starts from `e4fb308bcbcfcce6b12ea0630d89a15be974f980`. The independent review of the composite fingerprints, positional invocation checks, duplicate-key rejection, and the six regression tests stands. The defects below were reproduced on that commit before the fix.
+
+Reproduced on that commit, with a complete five-role fixture and the default registry:
+
+- The release contract returned `reusable` while `dependencies.not_identified` was `("dyld_shared_cache",)`.
+- Captured `exit_code` `false` compared equal to stored `exit_code` `0`, and the verdict was `reusable`.
+- Captured `schema_version` `true` compared equal to stored `schema_version` `1`, and the verdict was `reusable`.
+- A nested `true` against a stored `1` was `reusable`.
+- A stored `Infinity` or `-Infinity` that was also in captured stdout was `reusable`.
+- `None` for coverage and assumptions was the only scope check. There was no acceptance object.
+- A contract whose stored content digest had been replaced was still usable. `classify_request` did not recalculate it.
+
+After the fix, schema completeness stays the five-role inventory and the claim `complete-for-arcf-host-prover-v1`. Dependency closure is separate. Revision 3 of the release contract sets `reuse_eligibility` to `dependency_closure` and still names `dyld_shared_cache`. That record is `unresolved` with reason `unidentified material dependencies: dyld_shared_cache`, including when the request accepts revision 3's fingerprint and states the trusted-host assumptions `host_kernel`, `collector_user`, `dyld`, and `shared_cache`, and the collector assumptions `owner_or_root_can_clear_uf_immutable`, `in_process_trust_is_not_a_process_boundary`, and `snapshot_does_not_include_dyld_or_shared_cache`.
+
+A synthetic contract is reusable only when it is fully specified and the request accepts it. Fully specified means schema version 2, `not_identified` empty, `reuse_eligibility` equal to `dependency_closure`, and acceptance requirements present. The synthetic trusted-host statements are `host_kernel` and `collector_user`. The collector statements are the same three strings. The request's `ContractAcceptance` carries that contract's fingerprint, the claim scope `static_modeled_domains`, and those two tuples. `required_coverage is None` and `assumptions is None` do not accept it. A missing acceptance is `contract acceptance is missing`. A wrong fingerprint or a shortened assumption tuple is `contract acceptance is incompatible`. Two acceptances, two claim scopes, or a list where the contract published a tuple is `contract acceptance is ambiguous`.
+
+Captured stdout is compared with the stored document by `typed_equal`. The false/0, true/1, and nested cases are `prover document is not the captured stdout`. `NaN`, `Infinity`, and `-Infinity` are `prover document contains a non-standard JSON constant`. The collector records `stdout contains a non-standard JSON constant` and drops the document. Malformed `{` stays unresolved and does not raise.
+
+`verified_contract_for_digest` runs before a contract is used. It rejects a bad schema, a recalculated digest or fingerprint that does not match, two entries with the same id and revision, and two contract ids for one executed digest. A reusable verdict's id and revision resolve to one entry. A rejected registry leaves the verdict's contract fields empty. This is not publisher authentication and does not confine other Python code in the process.
+
+Revisions 1 and 2 are unchanged:
+
+- Revision 1 content digest `bc06f9c27ce69bb78fcfd5c783550694a59d8d6259d723647a1c73737991b308`, fingerprint `2bfd7654c675b6156bca6bc250b70bce7ab04455406594bec313846072ffc32d`.
+- Revision 2 content digest `eae42c108c96e2ea3678d894402d09a47ec5bb7949dcf3386fdbe8ace267c066`, fingerprint `55ee7f117e377f8a5d7badebefe11f4370a6dff98c492f26bc300d838c4efcab`.
+
+Revision 3 is the active entry. Content digest `a428739a55a8523921414b95cf1c04d5b3b21fb310d75e1172faccbc6cdc5fc6`. Fingerprint `0ca28994bef3a7505ef9d943ff91621c2f6b8310fa39777593f49a2c4ca87266`. Schema version 1 encoding does not include the new fields, which is why revisions 1 and 2 keep those digests. Schema version 2 appends the eligibility string, the claim scope, and the two assumption tuples.
+
+### Changed expectations
+
+The 124-test baseline is still present. Three expectations contradicted this rule:
+
+| Test | Previous expectation | Current expectation |
+|---|---|---|
+| `test_release_digest_uses_the_default_contract` | `reusable` for the release digest with fixture dependencies | `unresolved`, reason `unidentified material dependencies: dyld_shared_cache`, revision 3 |
+| `test_reusable_verdict_resolves_to_the_selected_revision` | release half `reusable` at revision 2 | release half `unresolved` at revision 3 with that same reason. The synthetic half stays `reusable` under the explicit fixture and an explicit acceptance |
+| `test_release_registry_keeps_every_revision_and_selects_the_latest` | revisions `[1, 2]`, selected revision 2 | revisions `[1, 2, 3]`, selected revision 3. Revision 1 and 2 digests are the locked values above |
+
+The positive synthetic tests keep status `reusable` because `_test_contracts()` now builds that fully specified fixture and `_contract_request()` supplies its acceptance. Their status did not change. The fixture did.
+
+Eleven regression tests were added: three closure tests, three acceptance tests, two typed-document tests, and three registry tests. The suite is 135 tests.
+
+```sh
+python3 -m unittest assurance.test_replay assurance.test_validity assurance.test_collect -v
+```
+
+Result: `Ran 135 tests in 0.436s`, `OK`. Failed: 0. Skipped: 0. Python 3.9.6. macOS 26.6.2. arm64.
+
+```sh
+python3 -m assurance.replay
+```
+
+21 findings. `modified case files: 0`.
+
+`load_report` applicability: 385 unresolved, 0 reusable, 0 stale. Basis: 361 recorded, 24 missing.
+
+```sh
+git diff --exit-code -- cases/
+```
+
+Exit 0. `collection/prover-identity/within/evidence.json` was not edited.
+
+Unit tests do not invoke `openshell-prover`. This run did not execute a new prover process. Collection still needs macOS `chflags` and `UF_IMMUTABLE`, which this Python process does not have on another operating system. The saved collection stayed `unresolved`. Runtime evidence is not reused. No attestation and no new execution infrastructure were added.
+
+The archive SHA is the SHA-256 of `git archive` of the branch tip. It is reported with the delivery. Writing that hash back into the tree would change the archive.

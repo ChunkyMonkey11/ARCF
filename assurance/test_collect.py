@@ -16,10 +16,15 @@ from dataclasses import replace
 from pathlib import Path
 
 from assurance.contracts import (
+    COLLECTOR_ACCEPTANCE,
     DEFAULT_CONTRACTS,
     RELEASE_PROVER_DIGEST,
+    RELEASE_TRUSTED_HOST,
+    REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+    SYNTHETIC_TRUSTED_HOST,
     contract_for_digest,
     openshell_static_contract,
+    static_acceptance_requirements,
 )
 from assurance.collect import (
     SnapshotError,
@@ -38,6 +43,7 @@ from assurance.evidence import (
     PROVENANCE_DERIVED,
     PROVENANCE_MISSING,
     VERIFICATION_DEPENDENCY_MODEL,
+    ContractAcceptance,
     Dependency,
     VerificationEvidence,
     VerificationRequest,
@@ -1199,18 +1205,33 @@ class ContractValidationTests(unittest.TestCase):
         self.assertIn("contract knowledge", violation.reason)
 
     def test_release_digest_uses_the_default_contract(self):
-        """Fails if the measured digest does not select the default registry entry.
+        """Fails if the measured digest is reusable while the shared cache is unidentified.
 
-        The dependency digests in this record are fixtures. They are not a
-        measurement of the dyld shared cache.
+        The dependency digests in this record are fixtures. They satisfy the
+        five-role inventory. That schema completeness is not dependency
+        closure. The active release contract still names dyld_shared_cache
+        in not_identified.
+
+        Changed expectation: this record was reusable under revision 2
+        before closure was enforced. It is unresolved, and the verdict
+        names revision 3.
         """
         verdict = classify_request(
             _contract_evidence(prover_digest=RELEASE_PROVER_DIGEST),
             _contract_request(prover_digest=RELEASE_PROVER_DIGEST),
         )
-        self.assertEqual(verdict.status, "reusable")
-        self.assertIn("openshell-policy-prover-0.1.12-aarch64-apple-darwin", verdict.reason)
-        self.assertIn("contract knowledge", verdict.reason)
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertEqual(
+            verdict.reason,
+            "unidentified material dependencies: dyld_shared_cache",
+        )
+        self.assertNotIn("dependency completeness", verdict.reason)
+        self.assertEqual(verdict.contract_revision, 3)
+        self.assertEqual(
+            verdict.contract_id,
+            "openshell-policy-prover-0.1.12-aarch64-apple-darwin",
+        )
 
     def test_invented_coverage_and_assumptions_are_unresolved(self):
         """Fails if static domains or documented assumptions are stored as observations."""
@@ -1395,14 +1416,14 @@ class ContractIdentityTests(unittest.TestCase):
         import assurance.contracts as contracts
 
         revisions = [contract.revision for contract in DEFAULT_CONTRACTS]
-        self.assertEqual(revisions, [1, 2])
+        self.assertEqual(revisions, [1, 2, 3])
         self.assertEqual(
             {contract.builds[0].digest for contract in DEFAULT_CONTRACTS},
             {RELEASE_PROVER_DIGEST},
         )
         self.assertIsNone(contract_for_digest(PROVER, DEFAULT_CONTRACTS))
         selected = contract_for_digest(RELEASE_PROVER_DIGEST, DEFAULT_CONTRACTS)
-        self.assertEqual(selected.revision, 2)
+        self.assertEqual(selected.revision, 3)
         historical = contracts.resolve_contract_revision(
             "openshell-policy-prover-0.1.12-aarch64-apple-darwin",
             1,
@@ -1418,18 +1439,35 @@ class ContractIdentityTests(unittest.TestCase):
             historical.fingerprint,
             "2bfd7654c675b6156bca6bc250b70bce7ab04455406594bec313846072ffc32d",
         )
+        positional = contracts.resolve_contract_revision(
+            "openshell-policy-prover-0.1.12-aarch64-apple-darwin",
+            2,
+            DEFAULT_CONTRACTS,
+        )
         self.assertEqual(
-            selected.content_digest,
+            positional.content_digest,
             "eae42c108c96e2ea3678d894402d09a47ec5bb7949dcf3386fdbe8ace267c066",
         )
         self.assertEqual(
-            selected.fingerprint,
+            positional.fingerprint,
             "55ee7f117e377f8a5d7badebefe11f4370a6dff98c492f26bc300d838c4efcab",
+        )
+        self.assertEqual(
+            selected.content_digest,
+            "a428739a55a8523921414b95cf1c04d5b3b21fb310d75e1172faccbc6cdc5fc6",
+        )
+        self.assertEqual(
+            selected.fingerprint,
+            "0ca28994bef3a7505ef9d943ff91621c2f6b8310fa39777593f49a2c4ca87266",
         )
         self.assertNotEqual(historical.fingerprint, selected.fingerprint)
         self.assertNotEqual(historical.content_digest, selected.content_digest)
+        self.assertNotEqual(positional.fingerprint, selected.fingerprint)
         self.assertEqual(historical.invocation, ())
+        self.assertEqual(positional.invocation[1], ("literal", "check"))
         self.assertEqual(selected.invocation[1], ("literal", "check"))
+        self.assertEqual(selected.dependencies.not_identified, ("dyld_shared_cache",))
+        self.assertEqual(selected.reuse_eligibility, REUSE_REQUIRES_DEPENDENCY_CLOSURE)
         self.assertEqual(contracts.contract_content_digest(selected), selected.content_digest)
         again = contracts.contract_fingerprint(
             selected.contract_id,
@@ -1476,8 +1514,10 @@ class ContractIdentityTests(unittest.TestCase):
             ),
             _contract_request(prover_digest=RELEASE_PROVER_DIGEST),
         )
-        self.assertEqual(release.status, "reusable")
-        self.assertEqual(release.contract_revision, 2)
+        self.assertEqual(release.status, "unresolved")
+        self.assertNotEqual(release.status, "reusable")
+        self.assertEqual(release.reason, "unidentified material dependencies: dyld_shared_cache")
+        self.assertEqual(release.contract_revision, 3)
         self.assertEqual(release.prover_build_digest, RELEASE_PROVER_DIGEST)
         historical = contracts.resolve_contract_revision(
             release.contract_id,
@@ -1493,6 +1533,325 @@ class ContractIdentityTests(unittest.TestCase):
             ).fingerprint,
             release.contract_fingerprint,
         )
+
+
+class DependencyClosureTests(unittest.TestCase):
+    def test_release_contract_is_not_reusable_while_a_material_dependency_is_unidentified(self):
+        """Fails if schema completeness authorizes reuse for the release contract."""
+        evidence = _contract_evidence(prover_digest=RELEASE_PROVER_DIGEST)
+        self.assertEqual(evidence.dependency_completeness, DEPENDENCY_COMPLETENESS_CLAIM)
+        self.assertEqual(
+            tuple(item.name for item in evidence.dependencies),
+            (
+                "child_environment",
+                "dynamic_linker",
+                "direct_shared_libraries",
+                "sandbox_image",
+                "gateway_configuration",
+            ),
+        )
+        selected = contract_for_digest(RELEASE_PROVER_DIGEST, DEFAULT_CONTRACTS)
+        acceptance = ContractAcceptance(
+            fingerprint=selected.fingerprint,
+            claim_scope=selected.acceptance.claim_scope,
+            trusted_host=selected.acceptance.trusted_host,
+            collector=selected.acceptance.collector,
+        )
+        self.assertEqual(acceptance.trusted_host, RELEASE_TRUSTED_HOST)
+        self.assertEqual(acceptance.collector, COLLECTOR_ACCEPTANCE)
+        verdict = classify_request(
+            evidence,
+            _contract_request(prover_digest=RELEASE_PROVER_DIGEST, contract_acceptance=acceptance),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "unidentified material dependencies: dyld_shared_cache")
+        self.assertNotEqual(verdict.status, "reusable")
+        self.assertNotIn("dependency completeness", verdict.reason)
+
+    def test_closed_schema_without_reuse_eligibility_is_unresolved(self):
+        """Fails if an empty not_identified tuple is treated as eligibility."""
+        ineligible = openshell_static_contract(
+            PROVER,
+            "test-openshell-policy-prover",
+            not_identified=(),
+        )
+        self.assertEqual(ineligible.dependencies.not_identified, ())
+        self.assertIsNone(ineligible.reuse_eligibility)
+        verdict = classify_request(
+            _contract_evidence(),
+            _contract_request(),
+            (ineligible,),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "contract reuse is not eligible")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_synthetic_contract_with_an_unidentified_dependency_is_unresolved(self):
+        """Fails if a caller-supplied contract can skip its own closure requirement."""
+        open_contract = openshell_static_contract(
+            PROVER,
+            "test-openshell-policy-prover",
+            not_identified=("dyld_shared_cache",),
+            contract_schema_version=2,
+            reuse_eligibility=REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+            acceptance=static_acceptance_requirements(SYNTHETIC_TRUSTED_HOST),
+        )
+        verdict = classify_request(
+            _contract_evidence(),
+            _contract_request(contract_acceptance=_acceptance_for(open_contract)),
+            (open_contract,),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "unidentified material dependencies: dyld_shared_cache")
+        self.assertNotEqual(verdict.status, "reusable")
+
+
+class ContractAcceptanceTests(unittest.TestCase):
+    def test_missing_acceptance_is_unresolved_when_coverage_and_assumptions_are_none(self):
+        """Fails if a null coverage or assumption field counts as accepting the contract."""
+        request = _contract_request(contract_acceptance=None)
+        self.assertIsNone(request.required_coverage)
+        self.assertIsNone(request.assumptions)
+        self.assertIsNone(request.contract_acceptance)
+        verdict = classify_request(_contract_evidence(), request, _test_contracts())
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "contract acceptance is missing")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_incompatible_and_ambiguous_acceptance_stay_unresolved(self):
+        """Fails if a wrong fingerprint, a partial assumption, or two acceptances authorize reuse."""
+        contract = _synthetic_contract()
+        accepted = _acceptance_for(contract)
+        wrong_fingerprint = ContractAcceptance(
+            "ab" * 32,
+            accepted.claim_scope,
+            accepted.trusted_host,
+            accepted.collector,
+        )
+        partial_host = ContractAcceptance(
+            accepted.fingerprint,
+            accepted.claim_scope,
+            accepted.trusted_host[:-1],
+            accepted.collector,
+        )
+        no_scope = ContractAcceptance(
+            accepted.fingerprint,
+            None,
+            accepted.trusted_host,
+            accepted.collector,
+        )
+        two_scopes = ContractAcceptance(
+            accepted.fingerprint,
+            (accepted.claim_scope, "run_specific"),
+            accepted.trusted_host,
+            accepted.collector,
+        )
+        listed_host = ContractAcceptance(
+            accepted.fingerprint,
+            accepted.claim_scope,
+            list(accepted.trusted_host),
+            accepted.collector,
+        )
+        cases = (
+            ("fingerprint", wrong_fingerprint, "contract acceptance is incompatible"),
+            ("partial", partial_host, "contract acceptance is incompatible"),
+            ("none-scope", no_scope, "contract acceptance is incompatible"),
+            ("two-scopes", two_scopes, "contract acceptance is ambiguous"),
+            ("listed-host", listed_host, "contract acceptance is ambiguous"),
+            ("two-acceptances", (accepted, accepted), "contract acceptance is ambiguous"),
+        )
+        for label, acceptance, reason in cases:
+            with self.subTest(label=label):
+                verdict = classify_request(
+                    _contract_evidence(),
+                    _contract_request(contract_acceptance=acceptance),
+                    (contract,),
+                )
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(verdict.reason, reason)
+                self.assertNotEqual(verdict.status, "reusable")
+
+    def test_explicit_acceptance_of_the_synthetic_contract_is_reusable(self):
+        """Fails if a fully specified synthetic contract rejects its own acceptance."""
+        contract = _synthetic_contract()
+        verdict = classify_request(
+            _contract_evidence(),
+            _contract_request(contract_acceptance=_acceptance_for(contract)),
+            (contract,),
+        )
+        self.assertEqual(verdict.status, "reusable")
+        self.assertEqual(verdict.contract_fingerprint, contract.fingerprint)
+        self.assertIn("contract knowledge", verdict.reason)
+
+
+class TypedDocumentTests(unittest.TestCase):
+    def test_boolean_and_integer_contradictions_are_unresolved(self):
+        """Fails if Python equality treats a JSON boolean as the stored integer."""
+        exit_code = _contract_evidence()
+        exit_stdout = exit_code.stdout.replace('"exit_code": 0', '"exit_code": false')
+        self.assertEqual(json.loads(exit_stdout), exit_code.prover_document)
+        exit_code.stdout = exit_stdout
+        exit_verdict = classify_request(exit_code, _contract_request(), _test_contracts())
+        self.assertEqual(exit_verdict.status, "unresolved")
+        self.assertEqual(exit_verdict.reason, "prover document is not the captured stdout")
+        self.assertNotEqual(exit_verdict.status, "reusable")
+
+        schema = _contract_evidence()
+        schema_stdout = schema.stdout.replace('"schema_version": 1', '"schema_version": true')
+        self.assertEqual(json.loads(schema_stdout), schema.prover_document)
+        schema.stdout = schema_stdout
+        schema_verdict = classify_request(schema, _contract_request(), _test_contracts())
+        self.assertEqual(schema_verdict.status, "unresolved")
+        self.assertEqual(schema_verdict.reason, "prover document is not the captured stdout")
+        self.assertNotEqual(schema_verdict.status, "reusable")
+
+        nested = _contract_evidence()
+        document = dict(nested.prover_document)
+        coverage = dict(document["coverage"])
+        coverage["closed"] = 1
+        document["coverage"] = coverage
+        nested.prover_document = document
+        nested.stdout = json.dumps(document).replace('"closed": 1', '"closed": true')
+        self.assertEqual(json.loads(nested.stdout), document)
+        nested_verdict = classify_request(nested, _contract_request(), _test_contracts())
+        self.assertEqual(nested_verdict.status, "unresolved")
+        self.assertEqual(nested_verdict.reason, "prover document is not the captured stdout")
+        self.assertNotEqual(nested_verdict.status, "reusable")
+
+    def test_nonstandard_json_constants_are_rejected_without_crashing(self):
+        """Fails if NaN or an infinity is accepted, or if malformed JSON raises."""
+        for label, token in (("nan", "NaN"), ("infinity", "Infinity"), ("negative", "-Infinity")):
+            with self.subTest(label=label):
+                evidence = _contract_evidence()
+                evidence.stdout = evidence.stdout.replace('"exit_code": 0', '"exit_code": ' + token)
+                verdict = classify_request(evidence, _contract_request(), _test_contracts())
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(
+                    verdict.reason,
+                    "prover document contains a non-standard JSON constant",
+                )
+                self.assertNotEqual(verdict.status, "reusable")
+        for label, value in (
+            ("infinity-field", float("inf")),
+            ("negative-field", float("-inf")),
+            ("nan-field", float("nan")),
+        ):
+            with self.subTest(label=label):
+                evidence = _contract_evidence()
+                document = dict(evidence.prover_document)
+                coverage = dict(document["coverage"])
+                coverage["closed"] = value
+                document["coverage"] = coverage
+                evidence.prover_document = document
+                evidence.stdout = json.dumps(document)
+                verdict = classify_request(evidence, _contract_request(), _test_contracts())
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(
+                    verdict.reason,
+                    "prover document contains a non-standard JSON constant",
+                )
+        malformed = _contract_evidence()
+        malformed.stdout = "{"
+        verdict = classify_request(malformed, _contract_request(), _test_contracts())
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "prover document is not the captured stdout")
+        captured = '{"exit_code": Infinity}'
+        interpreted = interpret_prover_output(captured.encode("utf-8"), b"", 0)
+        self.assertIsNone(interpreted["document"])
+        self.assertIn("stdout contains a non-standard JSON constant", interpreted["parse_errors"])
+
+
+class RegistryIntegrityTests(unittest.TestCase):
+    def test_inconsistent_identity_is_unresolved(self):
+        """Fails if a contract is used when its stored digest or fingerprint was replaced."""
+        contract = _synthetic_contract()
+        for label, field in (("digest", "content_digest"), ("fingerprint", "fingerprint")):
+            with self.subTest(label=label):
+                damaged = replace(contract, **{field: "ab" * 32})
+                verdict = classify_request(_contract_evidence(), _contract_request(), (damaged,))
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(verdict.reason, "verification contract identity is inconsistent")
+                self.assertEqual(verdict.contract_fingerprint, "")
+                self.assertNotEqual(verdict.status, "reusable")
+        boolean_revision = replace(contract, revision=True)
+        verdict = classify_request(_contract_evidence(), _contract_request(), (boolean_revision,))
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "verification contract schema is not valid")
+        self.assertNotEqual(verdict.status, "reusable")
+        verdict = classify_request(_contract_evidence(), _contract_request(), ("not-a-contract",))
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "verification contract schema is not valid")
+
+    def test_ambiguous_selection_and_conflicting_revisions_are_unresolved(self):
+        """Fails if two contracts can be selected for one digest or one id and revision."""
+        left = _synthetic_contract()
+        right = openshell_static_contract(
+            PROVER,
+            "other-test-contract",
+            not_identified=(),
+            contract_schema_version=2,
+            reuse_eligibility=REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+            acceptance=static_acceptance_requirements(SYNTHETIC_TRUSTED_HOST),
+        )
+        ambiguous = classify_request(
+            _contract_evidence(),
+            _contract_request(),
+            (left, right),
+        )
+        self.assertEqual(ambiguous.status, "unresolved")
+        self.assertEqual(ambiguous.reason, "verification contract selection is ambiguous")
+        self.assertEqual(ambiguous.contract_id, "")
+        self.assertNotEqual(ambiguous.status, "reusable")
+        first = openshell_static_contract(
+            PROVER,
+            "test-openshell-policy-prover",
+            revision=4,
+            not_identified=(),
+            contract_schema_version=2,
+            reuse_eligibility=REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+            acceptance=static_acceptance_requirements(SYNTHETIC_TRUSTED_HOST),
+        )
+        second = openshell_static_contract(
+            PROVER,
+            "test-openshell-policy-prover",
+            revision=4,
+            not_identified=("dyld_shared_cache",),
+            contract_schema_version=2,
+            reuse_eligibility=REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+            acceptance=static_acceptance_requirements(RELEASE_TRUSTED_HOST),
+        )
+        self.assertEqual(first.revision, second.revision)
+        self.assertEqual(first.contract_id, second.contract_id)
+        self.assertNotEqual(first.fingerprint, second.fingerprint)
+        conflict = classify_request(
+            _contract_evidence(),
+            _contract_request(contract_acceptance=_acceptance_for(first)),
+            (first, second),
+        )
+        self.assertEqual(conflict.status, "unresolved")
+        self.assertEqual(conflict.reason, "verification contract registry has conflicting revisions")
+        self.assertNotEqual(conflict.status, "reusable")
+
+    def test_selected_verdict_resolves_to_exactly_one_registry_entry(self):
+        """Fails if a reusable verdict's revision is missing or duplicated."""
+        import assurance.contracts as contracts
+
+        contract = _synthetic_contract()
+        verdict = classify_request(_contract_evidence(), _contract_request(), (contract,))
+        self.assertEqual(verdict.status, "reusable")
+        matches = [
+            entry
+            for entry in (contract,)
+            if entry.contract_id == verdict.contract_id and entry.revision == verdict.contract_revision
+        ]
+        self.assertEqual(len(matches), 1)
+        self.assertEqual(matches[0].fingerprint, verdict.contract_fingerprint)
+        resolved = contracts.resolve_contract_revision(
+            verdict.contract_id,
+            verdict.contract_revision,
+            (contract,),
+        )
+        self.assertEqual(resolved.fingerprint, verdict.contract_fingerprint)
 
 
 def _openshell_argv(evidence):
@@ -1521,6 +1880,7 @@ def _request(**overrides):
         "dependencies": _complete_dependencies(),
         "dependency_model": VERIFICATION_DEPENDENCY_MODEL,
         "dependency_completeness": DEPENDENCY_COMPLETENESS_CLAIM,
+        "contract_acceptance": None,
         "source": "request",
     }
     values.update(overrides)
@@ -1633,12 +1993,43 @@ def _evidence(**overrides):
     return VerificationEvidence(**values)
 
 
+def _synthetic_contract():
+    """Fully specified fixture. It is not the release contract.
+
+    not_identified is empty, reuse names dependency closure, and the
+    acceptance statements are explicit. The digests are still fixtures.
+    """
+
+    return openshell_static_contract(
+        PROVER,
+        "test-openshell-policy-prover",
+        not_identified=(),
+        contract_schema_version=2,
+        reuse_eligibility=REUSE_REQUIRES_DEPENDENCY_CLOSURE,
+        acceptance=static_acceptance_requirements(SYNTHETIC_TRUSTED_HOST),
+    )
+
+
 def _test_contracts():
-    return (openshell_static_contract(PROVER, "test-openshell-policy-prover"),)
+    return (_synthetic_contract(),)
+
+
+def _acceptance_for(contract):
+    requirements = contract.acceptance
+    return ContractAcceptance(
+        fingerprint=contract.fingerprint,
+        claim_scope=requirements.claim_scope,
+        trusted_host=requirements.trusted_host,
+        collector=requirements.collector,
+    )
 
 
 def _contract_request(**overrides):
-    values = {"required_coverage": None, "assumptions": None}
+    values = {
+        "required_coverage": None,
+        "assumptions": None,
+        "contract_acceptance": _acceptance_for(_synthetic_contract()),
+    }
     values.update(overrides)
     return _request(**values)
 
