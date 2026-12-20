@@ -1,6 +1,6 @@
 # ARCF formal evidence contract
 
-This document is a design for independent review. It does not change the classifier. It does not authorize a policy, reuse runtime evidence, or add a container. `cases/` stays as it is.
+This document is the design for the contract-validation branch. The classifier changes are in that branch. Section 16 revises the JSON, invocation, and identity rules after two defects were reproduced against the first implementation. The design does not authorize a policy, reuse runtime evidence, or add a container. `cases/` stays as it is.
 
 Three labels are used throughout:
 
@@ -120,7 +120,8 @@ The original document is the JSON object parsed from captured stdout. It is requ
 |---|---|
 | `prover_document` is `None`, or the envelope omits `prover_output` | `prover document is missing` |
 | The value is not a dict | `prover document is not an object` |
-| `stdout` is not a string, or `json.loads(stdout)` is not equal to that dict | `prover document is not the captured stdout` |
+| `stdout` is not a string, or its strict JSON parse is not equal to that dict | `prover document is not the captured stdout` |
+| The stdout object, or a nested object, repeats a key | `prover document contains duplicate keys` |
 | A required key is absent | `prover document is missing required fields` |
 | `schema_version` is not an `int`, or it is not the contract's document schema version. Boolean `True` fails | `prover document schema is not supported` |
 | `prover_version` in the document, `evidence.prover_version`, and the contract's version string are not the same non-empty string | `contradictory prover version` |
@@ -132,9 +133,9 @@ The original document is the JSON object parsed from captured stdout. It is requ
 | `reported_coverage` is not `reported_by_prover`, or it differs from the contract's static domain list, on a result the contract reuses | `reported coverage does not match the recognized contract` |
 | `actual_coverage` provenance is anything other than `missing`, or the value is not `None`, on a static-domain contract | `reported coverage was recorded as run coverage` |
 | `assumptions` provenance is anything other than `missing`, or the value is not `None`, when the contract says the prover does not record assumptions | `assumptions were not emitted by this prover` |
-| `integrity["executed_path_is_snapshot"]` is not boolean `True`, or `argv[0]` is not the prover snapshot path, or the candidate and boundary snapshot paths do not occur in `argv` | `snapshot execution is not recorded` |
+| `integrity["executed_path_is_snapshot"]` is not boolean `True`, or `argv` is not the contract's positional command | `snapshot execution is not recorded` |
 
-Equality of stdout and the document is parsed JSON equality. Key order and insignificant whitespace may differ. A bool and an int are not equal. Extra keys in one side fail equality.
+Equality of stdout and the document is strict parsed JSON equality. Key order and insignificant whitespace may differ. A repeated object key fails before that comparison. A bool and an int are not equal. Extra keys in one side fail equality.
 
 Required keys for the 0.1.12 entry are `schema_version`, `prover_version`, `check`, `result`, `exit_code`, `coverage`, and `inputs`. `inputs` must contain `candidate` and `boundary` strings.
 
@@ -147,16 +148,16 @@ Provenance in this table is the class required before a record can be `reusable`
 | `evidence_schema_version` | `int`, not `bool` | envelope | Must be `1`. |
 | `execution.id`, timestamps, `source_commit`, `collector_version` | strings as stored today | traceability | Not a reuse key. A missing commit does not change the claim. |
 | `candidate_digest`, `boundary_digest`, `prover_digest` | 64 lowercase hex chars | `captured` | Compare. Algorithm on both sides is `sha256`. |
-| `candidate` and `boundary` snapshot paths | non-empty strings | `captured` | Must appear in `argv` and, when required, in document `inputs`. |
-| `prover.snapshot_path` | non-empty string | `captured` | `argv[0]` equals it. `executed_path_is_snapshot` is `True`. |
+| `candidate` and `boundary` snapshot paths | non-empty strings | `captured` | Occupy the contract's candidate and boundary positions, and, when required, match document `inputs`. |
+| `prover.snapshot_path` | non-empty string | `captured` | Occupies the executable position. `executed_path_is_snapshot` is `True`. |
 | `prover.executable_name`, discovered path, resolved path | strings | traceability | Not a reuse key. The resolved path is not the executed file. |
 | `prover.version` | non-empty string | `reported_by_prover` | Equals the document and the contract. It does not select the contract. |
 | `--version` stdout and its exit | string and `int` | `captured` | Exit `0`. The version token is a whitespace-separated word. |
-| `argv` | sequence of strings | `captured` | Snapshot paths as above. Timeout text agrees with `timeout`. |
+| `argv` | sequence of strings | `captured` | Equals the contract invocation. For revision 2 that is the executable, `check`, the candidate, `--boundary`, the boundary, `--output`, `json`, `--timeout`, and the timeout. |
 | `requested_check_type` | string | `request_parameter` | Not execution evidence. |
 | `actual_check_type` | non-empty string | `reported_by_prover` | Compare with the request. Must be a check the contract names. |
 | `timeout` | non-empty string | `captured` | Compare. The contract does not fix the duration. |
-| `stdout` | string | `captured` | Parses to `prover_document`. |
+| `stdout` | string | `captured` | Strict-parses to `prover_document`. Duplicate keys do not. |
 | `stderr` | string | `captured` | Retained. Not a reuse key. |
 | `exit_code` | `int`, not `bool` | `captured` | Provenance execution-bound. Must be a contract row for `parsed_outcome`. |
 | `parsed_outcome` | non-empty string | `reported_by_prover` | Equals document `result`. Only `within_boundary` and `exceeds_boundary` can be reused. |
@@ -173,7 +174,7 @@ Provenance in this table is the class required before a record can be `reusable`
 | `integrity_ok` | `bool` | collector | `True`. |
 | `integrity.executed_path_is_snapshot` | `bool` | collector | `True`. |
 | `_in_process_trust` | `bool`, not saved | process-local | `True`. A loaded file cannot set it. |
-| Contract id, exit table, static domains, documented assumptions | registry | contract knowledge | Cited in the verdict. Not written into the evidence fields above. |
+| Contract id, revision, content digest, fingerprint, exit table, static domains, documented assumptions | registry | contract knowledge | The verdict fields identify the revision. The reason may name the id. None of these are written into the evidence fields above. |
 
 Historical `classify_formal` fields are unchanged. Recorded coverage and recorded assumptions remain required on that path because those records are not collected executions and have no contract document.
 
@@ -426,7 +427,7 @@ Update the reusable definition so it matches the implemented rule. State that th
 ## 14. Unresolved questions
 
 - What measurement identifies the dyld shared cache? This design does not choose one.
-- Should a later envelope version store the contract id that was consulted, with a provenance class that cannot satisfy an execution-bound check? This design leaves the id in the verdict reason only.
+- Should a later envelope version store the contract id that was consulted, with a provenance class that cannot satisfy an execution-bound check? The evidence envelope stays version 1. The verdict fields in section 16 identify the revision. The evidence file still does not store them.
 - Should `exceeds_boundary` require the counterexample object? This design retains the object and does not use it as a reuse key.
 - Should `source_commit` become a reuse key? This design leaves it as traceability.
 - How should `collect.py` behave for a prover that is not OpenShell 0.1.12? The collector stays OpenShell-specific in the plan above.
@@ -441,5 +442,37 @@ These are the choices a reviewer should check first:
 - For this prover, the reusable claim is scoped by the contract's static domains and documented assumptions. Those values are not written into the evidence.
 - The saved run is not made reusable. In-process trust and a captured direct-library identity remain required.
 - `classify_formal` and `classify_runtime` are unchanged.
-- The contract id lives in the verdict reason. The evidence envelope stays version 1.
-- Test contracts are explicit arguments. The default registry has the one measured release digest.
+- The contract id, revision, content digest, and composite fingerprint live on the verdict. The reason also names the id. The evidence envelope stays version 1.
+- Test contracts are explicit arguments. The default registry has the one measured release digest, kept as every published revision of that contract.
+
+## 16. Corrective revision
+
+Two defects were reproduced against implementation commit `e3990905cb9e03b07adec64ace899f698b48242e`. This section is the rule the corrective commit implements. It does not rewrite the registry architecture and it does not edit `cases/`.
+
+**Strict JSON.** `json.loads` keeps the last value of a repeated object key. ARCF does not. `assurance/strictjson.py` rejects a repeated key at every object, including nested objects. The collector uses it on captured stdout. `classify_request` uses it when it compares stdout with the original prover document. `load_evidence` uses it on the saved evidence document. A repeated key is `unresolved` and is not reusable. A loaded file cannot grant trust, and setting trust afterward still does not make that file reusable. Key order and insignificant whitespace may still differ. Historical case files continue to use the replay parser. This section does not change `classify_formal`.
+
+**Positional invocation.** Argument membership is not acceptance. Revision 2 of the OpenShell contract defines this command and no other arguments:
+
+1. The executed executable, which is the recorded prover snapshot.
+2. `check`.
+3. The candidate snapshot.
+4. `--boundary`.
+5. The boundary snapshot.
+6. `--output`.
+7. `json`.
+8. `--timeout`.
+9. The recorded timeout text, exactly.
+
+A swapped candidate and boundary, a flag in another position, a different timeout, or an unexpected argument returns `unresolved` with reason `snapshot execution is not recorded`. The same paths appearing somewhere in `argv` do not satisfy the rule.
+
+**Composite identity.** Each registry revision stores `contract_id`, an integer `revision`, `content_digest`, and `fingerprint`. `contract_for_digest` returns the highest revision for a build digest. `resolve_contract_revision` returns the one entry with a given id and revision. Revision 1 is the reading published before a positional command was part of the contract. Its invocation is empty, so selecting it directly does not authorize a command. Revision 2 is the active release entry. A later change adds a new revision. It does not replace these two.
+
+The content digest is SHA-256 of the `arcf-contract-content-v1` bytes documented in `assurance/contracts.py`. Those bytes omit the revision, the content digest, and the fingerprint. The fingerprint is SHA-256 of the `arcf-contract-fingerprint-v1` bytes: the domain and a NUL, the contract id as a length-prefixed UTF-8 string, the revision as a big-endian uint64, and the content digest as 32 raw bytes. The id, the revision, and the digest are not concatenated as text. The two hashes are not added.
+
+Release revision 1 content digest: `bc06f9c27ce69bb78fcfd5c783550694a59d8d6259d723647a1c73737991b308`. Fingerprint: `2bfd7654c675b6156bca6bc250b70bce7ab04455406594bec313846072ffc32d`.
+
+Release revision 2 content digest: `eae42c108c96e2ea3678d894402d09a47ec5bb7949dcf3386fdbe8ace267c066`. Fingerprint: `55ee7f117e377f8a5d7badebefe11f4370a6dff98c492f26bc300d838c4efcab`.
+
+**Verdict fields.** After a contract is selected, the applicability verdict carries `contract_id`, `contract_revision`, `contract_content_digest`, `contract_fingerprint`, and `prover_build_digest`. A historical formal verdict from `classify_formal` leaves those fields empty because that path does not consult this registry. A collected verdict that names a revision resolves to that registry entry even when a higher revision is now the active one. The reason string is not the lookup.
+
+**Unchanged limits.** Loaded JSON is untrusted. A synthetic contract is not inserted into `DEFAULT_CONTRACTS`. The saved OpenShell evidence stays `unresolved`. An unknown dependency stays unresolved. `reusable` is not policy authorization. `cases/` is not modified.

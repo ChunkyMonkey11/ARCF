@@ -1082,8 +1082,11 @@ class ContractRegistryTests(unittest.TestCase):
     def test_synthetic_digest_is_not_in_the_default_registry(self):
         """Fails if a unit-test digest is treated as the published prover."""
         self.assertIsNone(contract_for_digest(PROVER, DEFAULT_CONTRACTS))
-        self.assertEqual(len(DEFAULT_CONTRACTS), 1)
-        self.assertNotEqual(DEFAULT_CONTRACTS[0].builds[0].digest, PROVER)
+        self.assertEqual(
+            {contract.builds[0].digest for contract in DEFAULT_CONTRACTS},
+            {RELEASE_PROVER_DIGEST},
+        )
+        self.assertNotIn(PROVER, {contract.builds[0].digest for contract in DEFAULT_CONTRACTS})
 
     def test_version_string_does_not_select_a_contract(self):
         """Fails if 0.1.12 is used as a lookup key."""
@@ -1281,6 +1284,231 @@ class ContractValidationTests(unittest.TestCase):
         )
 
 
+class StrictJsonTests(unittest.TestCase):
+    def test_duplicate_keys_in_stdout_are_unresolved(self):
+        """Fails if a last-key-wins parse of contradictory keys authorizes reuse."""
+        evidence = _contract_evidence(argv=_openshell_argv(_contract_evidence()))
+        original = evidence.stdout
+        top = '{"schema_version": 99, ' + original[1:]
+        self.assertEqual(json.loads(top), json.loads(original))
+        evidence.stdout = top
+        verdict = classify_request(evidence, _contract_request(), _test_contracts())
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertNotEqual(verdict.status, "reusable")
+        nested = original.replace(
+            '"coverage": {"domains": ',
+            '"coverage": {"domains": ["nope"], "domains": ',
+            1,
+        )
+        self.assertNotEqual(nested, original)
+        self.assertEqual(json.loads(nested), json.loads(original))
+        nested_evidence = _contract_evidence(argv=_openshell_argv(_contract_evidence()))
+        nested_evidence.stdout = nested
+        nested_verdict = classify_request(nested_evidence, _contract_request(), _test_contracts())
+        self.assertEqual(nested_verdict.status, "unresolved")
+        self.assertNotEqual(nested_verdict.status, "reusable")
+
+    def test_duplicate_keys_in_loaded_evidence_are_unresolved(self):
+        """Fails if a saved document with duplicate keys is trusted after load."""
+        evidence = _contract_evidence(argv=_openshell_argv(_contract_evidence()))
+        text = json.dumps(evidence_document(evidence))
+        top = '{"evidence_schema_version": 0, ' + text[1:]
+        self.assertEqual(json.loads(top)["evidence_schema_version"], 1)
+        nested = text.replace(
+            '"prover_output": {"schema_version": ',
+            '"prover_output": {"schema_version": 9, "schema_version": ',
+            1,
+        )
+        self.assertNotEqual(nested, text)
+        self.assertEqual(json.loads(nested)["result"]["prover_output"]["schema_version"], 1)
+        for label, body in (("top", top), ("nested", nested)):
+            with self.subTest(label=label):
+                directory = tempfile.mkdtemp()
+                try:
+                    path = Path(directory) / "evidence.json"
+                    path.write_text(body, encoding="utf-8")
+                    loaded = load_evidence(path)
+                    self.assertIn("duplicate JSON key", loaded.parse_errors)
+                    self.assertFalse(loaded.trusted_local)
+                    denied = classify_request(loaded, _contract_request(), _test_contracts())
+                    self.assertEqual(denied.status, "unresolved")
+                    trusted = classify_request(
+                        replace(loaded, _in_process_trust=True),
+                        _contract_request(),
+                        _test_contracts(),
+                    )
+                    self.assertEqual(trusted.status, "unresolved")
+                    self.assertNotEqual(trusted.status, "reusable")
+                finally:
+                    shutil.rmtree(directory)
+
+    def test_collector_rejects_duplicate_keys_in_captured_stdout(self):
+        """Fails if the collector keeps a document parsed from contradictory keys."""
+        raw = _contract_evidence().stdout
+        captured = '{"result": "exceeds_boundary", ' + raw[1:]
+        self.assertEqual(json.loads(captured)["result"], "within_boundary")
+        interpreted = interpret_prover_output(captured.encode("utf-8"), b"", 0)
+        self.assertIsNone(interpreted["document"])
+        self.assertIn("duplicate JSON key", interpreted["parse_errors"])
+
+
+class InvocationIntegrityTests(unittest.TestCase):
+    def test_invalid_invocations_are_unresolved(self):
+        """Fails if argument membership accepts a command the contract does not define."""
+        evidence = _contract_evidence()
+        valid = _openshell_argv(evidence)
+        evidence.argv = valid
+        accepted = classify_request(evidence, _contract_request(), _test_contracts())
+        self.assertEqual(accepted.status, "reusable")
+        swapped = list(valid)
+        swapped[2], swapped[4] = swapped[4], swapped[2]
+        misplaced = (
+            valid[0],
+            "check",
+            evidence.candidate_snapshot,
+            "--timeout",
+            evidence.timeout,
+            "--boundary",
+            evidence.boundary_snapshot,
+            "--output",
+            "json",
+        )
+        wrong_timeout = valid[:-1] + ("9s", evidence.timeout)
+        unexpected = valid + ("--extra",)
+        for label, argv in (
+            ("swapped", tuple(swapped)),
+            ("misplaced", misplaced),
+            ("timeout", wrong_timeout),
+            ("unexpected", unexpected),
+        ):
+            with self.subTest(label=label):
+                record = _contract_evidence(argv=argv)
+                verdict = classify_request(record, _contract_request(), _test_contracts())
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(verdict.reason, "snapshot execution is not recorded")
+                self.assertNotEqual(verdict.status, "reusable")
+
+
+class ContractIdentityTests(unittest.TestCase):
+    def test_release_registry_keeps_every_revision_and_selects_the_latest(self):
+        """Fails if a later revision replaces the historical registry entry."""
+        import assurance.contracts as contracts
+
+        revisions = [contract.revision for contract in DEFAULT_CONTRACTS]
+        self.assertEqual(revisions, [1, 2])
+        self.assertEqual(
+            {contract.builds[0].digest for contract in DEFAULT_CONTRACTS},
+            {RELEASE_PROVER_DIGEST},
+        )
+        self.assertIsNone(contract_for_digest(PROVER, DEFAULT_CONTRACTS))
+        selected = contract_for_digest(RELEASE_PROVER_DIGEST, DEFAULT_CONTRACTS)
+        self.assertEqual(selected.revision, 2)
+        historical = contracts.resolve_contract_revision(
+            "openshell-policy-prover-0.1.12-aarch64-apple-darwin",
+            1,
+            DEFAULT_CONTRACTS,
+        )
+        self.assertIsNotNone(historical)
+        self.assertEqual(historical.revision, 1)
+        self.assertEqual(
+            historical.content_digest,
+            "bc06f9c27ce69bb78fcfd5c783550694a59d8d6259d723647a1c73737991b308",
+        )
+        self.assertEqual(
+            historical.fingerprint,
+            "2bfd7654c675b6156bca6bc250b70bce7ab04455406594bec313846072ffc32d",
+        )
+        self.assertEqual(
+            selected.content_digest,
+            "eae42c108c96e2ea3678d894402d09a47ec5bb7949dcf3386fdbe8ace267c066",
+        )
+        self.assertEqual(
+            selected.fingerprint,
+            "55ee7f117e377f8a5d7badebefe11f4370a6dff98c492f26bc300d838c4efcab",
+        )
+        self.assertNotEqual(historical.fingerprint, selected.fingerprint)
+        self.assertNotEqual(historical.content_digest, selected.content_digest)
+        self.assertEqual(historical.invocation, ())
+        self.assertEqual(selected.invocation[1], ("literal", "check"))
+        self.assertEqual(contracts.contract_content_digest(selected), selected.content_digest)
+        again = contracts.contract_fingerprint(
+            selected.contract_id,
+            selected.revision,
+            selected.content_digest,
+        )
+        self.assertEqual(again, selected.fingerprint)
+        preimage = contracts.contract_fingerprint_preimage(
+            selected.contract_id,
+            selected.revision,
+            selected.content_digest,
+        )
+        self.assertTrue(preimage.startswith(b"arcf-contract-fingerprint-v1\x00"))
+        ambiguous = (
+            selected.contract_id + str(selected.revision) + selected.content_digest
+        ).encode("utf-8")
+        self.assertNotEqual(hashlib.sha256(ambiguous).hexdigest(), selected.fingerprint)
+        self.assertNotEqual(preimage, b"arcf-contract-fingerprint-v1\x00" + ambiguous)
+
+    def test_reusable_verdict_resolves_to_the_selected_revision(self):
+        """Fails if a reusable verdict can be traced only by its reason string."""
+        import assurance.contracts as contracts
+
+        evidence = _contract_evidence(argv=_openshell_argv(_contract_evidence()))
+        verdict = classify_request(evidence, _contract_request(), _test_contracts())
+        self.assertEqual(verdict.status, "reusable")
+        self.assertTrue(verdict.contract_id)
+        self.assertIsInstance(verdict.contract_revision, int)
+        self.assertEqual(len(verdict.contract_content_digest), 64)
+        self.assertEqual(len(verdict.contract_fingerprint), 64)
+        self.assertEqual(verdict.prover_build_digest, evidence.prover_digest)
+        resolved = contracts.resolve_contract_revision(
+            verdict.contract_id,
+            verdict.contract_revision,
+            _test_contracts(),
+        )
+        self.assertIsNotNone(resolved)
+        self.assertEqual(resolved.fingerprint, verdict.contract_fingerprint)
+        self.assertEqual(resolved.content_digest, verdict.contract_content_digest)
+        release = classify_request(
+            _contract_evidence(
+                prover_digest=RELEASE_PROVER_DIGEST,
+                argv=_openshell_argv(_contract_evidence()),
+            ),
+            _contract_request(prover_digest=RELEASE_PROVER_DIGEST),
+        )
+        self.assertEqual(release.status, "reusable")
+        self.assertEqual(release.contract_revision, 2)
+        self.assertEqual(release.prover_build_digest, RELEASE_PROVER_DIGEST)
+        historical = contracts.resolve_contract_revision(
+            release.contract_id,
+            1,
+            DEFAULT_CONTRACTS,
+        )
+        self.assertNotEqual(historical.fingerprint, release.contract_fingerprint)
+        self.assertEqual(
+            contracts.resolve_contract_revision(
+                release.contract_id,
+                release.contract_revision,
+                DEFAULT_CONTRACTS,
+            ).fingerprint,
+            release.contract_fingerprint,
+        )
+
+
+def _openshell_argv(evidence):
+    return (
+        evidence.prover_snapshot,
+        "check",
+        evidence.candidate_snapshot,
+        "--boundary",
+        evidence.boundary_snapshot,
+        "--output",
+        "json",
+        "--timeout",
+        evidence.timeout,
+    )
+
+
 def _request(**overrides):
     values = {
         "candidate_digest": CANDIDATE,
@@ -1455,16 +1683,7 @@ def _contract_evidence(**overrides):
         **overrides,
     )
     if not argv_supplied:
-        timeout = evidence.timeout if isinstance(evidence.timeout, str) else "10s"
-        evidence.argv = (
-            evidence.prover_snapshot,
-            "check",
-            evidence.candidate_snapshot,
-            "--boundary",
-            evidence.boundary_snapshot,
-            "--timeout",
-            timeout,
-        )
+        evidence.argv = _openshell_argv(evidence)
     if document_supplied:
         document = supplied_document
     else:

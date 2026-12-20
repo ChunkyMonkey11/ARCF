@@ -13,6 +13,7 @@ import re
 from dataclasses import dataclass, field
 
 from assurance.contracts import DEFAULT_CONTRACTS, contract_for_digest
+from assurance.strictjson import DuplicateJsonKey, loads_strict
 from assurance.tracker import Applicability, Missing, _assumption_value, _coverage_value
 
 EVIDENCE_SCHEMA_VERSION = 1
@@ -259,16 +260,75 @@ def dump_evidence(evidence, path):
 
 
 def load_evidence(path):
-    """Load a saved record. The file cannot grant local trust."""
+    """Load a saved record. The file cannot grant local trust.
+
+    Duplicate object keys are rejected. The returned record stays unresolved
+    under classify_request, including when a caller sets in-process trust.
+    """
 
     text = path.read_text(encoding="utf-8")
-    document = json.loads(text)
+    try:
+        document = loads_strict(text)
+    except DuplicateJsonKey:
+        return _duplicate_key_evidence(path)
     if not isinstance(document, dict):
         raise ValueError("evidence document is not an object")
     evidence = evidence_from_document(document)
     evidence.source = str(path)
     evidence._in_process_trust = False
     return evidence
+
+
+def _duplicate_key_evidence(path):
+    """A loaded file that repeated an object key. It cannot be reused."""
+
+    return VerificationEvidence(
+        schema_version=EVIDENCE_SCHEMA_VERSION,
+        execution_id="",
+        collector_version="",
+        source_commit="",
+        source_commit_contains_collector=False,
+        started_at="",
+        completed_at="",
+        monotonic_elapsed_seconds=None,
+        digest_algorithm="",
+        candidate_digest=None,
+        boundary_digest=None,
+        candidate_snapshot="",
+        boundary_snapshot="",
+        source_candidate_path="",
+        source_boundary_path="",
+        prover_name=None,
+        prover_version=None,
+        prover_discovered_path=None,
+        prover_resolved_path=None,
+        prover_snapshot="",
+        prover_digest=None,
+        argv=(),
+        requested_check_type=None,
+        actual_check_type=None,
+        timeout=None,
+        reported_coverage=None,
+        actual_coverage=None,
+        assumptions=None,
+        dependencies=(),
+        dependency_model="",
+        dependency_completeness=None,
+        stdout="",
+        stderr="",
+        exit_code=None,
+        parsed_outcome=None,
+        execution_status="completed",
+        parse_errors=("duplicate JSON key",),
+        prover_document=None,
+        provenance={},
+        integrity_ok=False,
+        integrity={},
+        environment={},
+        input_selection={},
+        source=str(path),
+        _in_process_trust=False,
+    )
 
 
 def evidence_from_document(document):
@@ -536,62 +596,68 @@ def classify_request(evidence, request, contracts=None):
         compared = _compare_assumptions(evidence, request, mismatches, missing) or compared
         basis = "recorded" if compared else "missing"
         if mismatches:
-            return _verdict(
+            return _contract_verdict(
                 "stale",
                 outcome,
                 "confirmed mismatch: " + _join(mismatches),
-                evidence.source,
-                request.source,
+                evidence,
+                request,
                 basis,
+                selected,
             )
         if missing:
-            return _verdict(
+            return _contract_verdict(
                 "unresolved",
                 outcome,
                 "missing " + _join(missing),
-                evidence.source,
-                request.source,
+                evidence,
+                request,
                 basis,
+                selected,
             )
     elif selected.coverage.kind != "static_modeled_domains":
-        return _verdict(
+        return _contract_verdict(
             "unresolved",
             outcome,
             "no recognized verification contract",
-            evidence.source,
-            request.source,
+            evidence,
+            request,
             basis,
+            selected,
         )
     document_problem = _contract_document_problem(evidence, selected)
     if document_problem:
-        return _verdict(
+        return _contract_verdict(
             "unresolved",
             outcome,
             document_problem,
-            evidence.source,
-            request.source,
+            evidence,
+            request,
             basis,
+            selected,
         )
     result_problem = _contract_result_problem(selected, outcome, evidence.exit_code)
     if result_problem:
-        return _verdict(
+        return _contract_verdict(
             "unresolved",
             outcome,
             result_problem,
-            evidence.source,
-            request.source,
+            evidence,
+            request,
             basis,
+            selected,
         )
     if selected.coverage.kind == "static_modeled_domains":
         scope_problem = _static_request_scope(request)
         if scope_problem:
-            return _verdict(
+            return _contract_verdict(
                 "unresolved",
                 outcome,
                 scope_problem,
-                evidence.source,
-                request.source,
+                evidence,
+                request,
                 basis,
+                selected,
             )
     reason = (
         "recorded formal inputs match; contract "
@@ -600,7 +666,7 @@ def classify_request(evidence, request, contracts=None):
     )
     if outcome == "exceeds_boundary":
         reason += "; exceeds_boundary is not authorization"
-    return _verdict("reusable", outcome, reason, evidence.source, request.source, basis)
+    return _contract_verdict("reusable", outcome, reason, evidence, request, basis, selected)
 
 
 def evidence_value(evidence, field):
@@ -927,8 +993,9 @@ def _contract_document_problem(evidence, contract):
         return "prover document is missing"
     if not isinstance(document, dict):
         return "prover document is not an object"
-    if not _stdout_matches_document(evidence.stdout, document):
-        return "prover document is not the captured stdout"
+    stdout_problem = _stdout_document_problem(evidence.stdout, document)
+    if stdout_problem:
+        return stdout_problem
     if any(key not in document for key in contract.document.required_keys):
         return "prover document is missing required fields"
     schema = document.get("schema_version")
@@ -952,14 +1019,24 @@ def _contract_document_problem(evidence, contract):
     return None
 
 
-def _stdout_matches_document(stdout, document):
+def _stdout_document_problem(stdout, document):
+    """Return a reason when captured stdout is not the original document.
+
+    Parsing is strict. A repeated object key is unresolved even when the
+    last value would equal the stored document.
+    """
+
     if not isinstance(stdout, str):
-        return False
+        return "prover document is not the captured stdout"
     try:
-        parsed = json.loads(stdout)
+        parsed = loads_strict(stdout)
+    except DuplicateJsonKey:
+        return "prover document contains duplicate keys"
     except (ValueError, TypeError):
-        return False
-    return parsed == document
+        return "prover document is not the captured stdout"
+    if parsed != document:
+        return "prover document is not the captured stdout"
+    return None
 
 
 def _contract_version_problem(evidence, document, contract):
@@ -1045,19 +1122,9 @@ def _snapshot_execution_problem(evidence, document, contract):
         return "snapshot execution is not recorded"
     if not isinstance(evidence.prover_snapshot, str) or evidence.prover_snapshot == "":
         return "snapshot execution is not recorded"
-    if argv[0] != evidence.prover_snapshot:
-        return "snapshot execution is not recorded"
-    if (
-        not isinstance(evidence.candidate_snapshot, str)
-        or evidence.candidate_snapshot == ""
-        or evidence.candidate_snapshot not in argv
-        or not isinstance(evidence.boundary_snapshot, str)
-        or evidence.boundary_snapshot == ""
-        or evidence.boundary_snapshot not in argv
-    ):
-        return "snapshot execution is not recorded"
-    if not isinstance(evidence.timeout, str) or evidence.timeout not in argv:
-        return "snapshot execution is not recorded"
+    invocation_problem = _invocation_problem(evidence, argv, contract)
+    if invocation_problem:
+        return invocation_problem
     inputs = document.get("inputs")
     if not isinstance(inputs, dict):
         return "prover document inputs do not match the snapshots"
@@ -1068,6 +1135,38 @@ def _snapshot_execution_problem(evidence, document, contract):
     for name in contract.document.input_paths:
         if name not in snapshot_for or inputs.get(name) != snapshot_for[name]:
             return "prover document inputs do not match the snapshots"
+    return None
+
+
+def _invocation_problem(evidence, argv, contract):
+    """Return a reason when argv is not the contract's positional command.
+
+    Membership is not enough. The executable, check, candidate, boundary
+    flag, JSON output, and timeout each have one position. Any other
+    argument is rejected.
+    """
+
+    template = contract.invocation
+    if not isinstance(template, tuple) or not template or len(argv) != len(template):
+        return "snapshot execution is not recorded"
+    for token, spec in zip(argv, template):
+        if not isinstance(spec, tuple) or not spec or not isinstance(spec[0], str):
+            return "snapshot execution is not recorded"
+        kind = spec[0]
+        if kind == "prover_snapshot":
+            expected = evidence.prover_snapshot
+        elif kind == "candidate_snapshot":
+            expected = evidence.candidate_snapshot
+        elif kind == "boundary_snapshot":
+            expected = evidence.boundary_snapshot
+        elif kind == "recorded_timeout":
+            expected = evidence.timeout
+        elif kind == "literal" and len(spec) == 2 and isinstance(spec[1], str):
+            expected = spec[1]
+        else:
+            return "snapshot execution is not recorded"
+        if not isinstance(expected, str) or expected == "" or token != expected:
+            return "snapshot execution is not recorded"
     return None
 
 
@@ -1240,7 +1339,36 @@ def _join(items):
     return ", ".join(seen)
 
 
-def _verdict(status, outcome, reason, evidence_source, subject_source, basis):
+def _contract_verdict(status, outcome, reason, evidence, request, basis, contract):
+    digest = evidence.prover_digest if isinstance(evidence.prover_digest, str) else ""
+    return _verdict(
+        status,
+        outcome,
+        reason,
+        evidence.source,
+        request.source,
+        basis,
+        contract_id=contract.contract_id,
+        contract_revision=contract.revision,
+        contract_content_digest=contract.content_digest,
+        contract_fingerprint=contract.fingerprint,
+        prover_build_digest=digest,
+    )
+
+
+def _verdict(
+    status,
+    outcome,
+    reason,
+    evidence_source,
+    subject_source,
+    basis,
+    contract_id="",
+    contract_revision=None,
+    contract_content_digest="",
+    contract_fingerprint="",
+    prover_build_digest="",
+):
     return Applicability(
         status=status,
         outcome=outcome if isinstance(outcome, str) else "",
@@ -1248,4 +1376,9 @@ def _verdict(status, outcome, reason, evidence_source, subject_source, basis):
         basis=basis,
         evidence_source=evidence_source,
         subject_source=subject_source,
+        contract_id=contract_id,
+        contract_revision=contract_revision,
+        contract_content_digest=contract_content_digest,
+        contract_fingerprint=contract_fingerprint,
+        prover_build_digest=prover_build_digest,
     )

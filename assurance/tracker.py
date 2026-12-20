@@ -202,6 +202,11 @@ class Applicability:
     basis: str
     evidence_source: str = ""
     subject_source: str = ""
+    contract_id: str = ""
+    contract_revision: object = None
+    contract_content_digest: str = ""
+    contract_fingerprint: str = ""
+    prover_build_digest: str = ""
 
 
 class Report:
