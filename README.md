@@ -12,11 +12,11 @@ ARCF replays the files in `cases/`. It does not start a sandbox. Replay does not
 
 The applicability verdict is separate from the prover outcome:
 
-- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, execution-bound provenance for the outcome and the exit code, and an outcome of `within_boundary` or `exceeds_boundary` with the exit code OpenShell Policy Prover 0.1.12 documents for that result. The saved prover document must agree with the extracted result, exit code, and check type when it contains those fields. `schema_version` must be the integer `1`. `parse_errors` must be an empty sequence of strings. `exceeds_boundary` remains evidence of a violation. It is not authorization.
+- `reusable` means the required recorded values match, including a complete dependency inventory for the host model, and the executed prover digest selects a verification contract. For the recognized OpenShell 0.1.12 macOS build, the prover document must be the captured stdout, the document schema version must be the integer `1`, and the version strings must agree with that contract. The version string does not select the contract. `within_boundary` with exit 0 and `exceeds_boundary` with exit 1 can be `reusable`. The modeled domains and the documented assumptions are contract knowledge. They are not copied into `actual_coverage` or `assumptions`. `exceeds_boundary` remains evidence of a violation. It is not authorization.
 - `stale` means a recorded value on both sides does not match. A dependency identity counts only when both records use `arcf-host-prover-v1`. A confirmed mismatch stays `stale` when the record also has a contradictory prover document, missing exit-code provenance, or a malformed dependency provenance.
 - `unresolved` means a required value is missing, unknown, malformed, or not execution-bound, the outcome and exit code disagree, the record is structurally incoherent, or the outcome cannot be reused.
 
-Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence. A saved JSON file does not become trusted because its digests are well formed. The real OpenShell collection remains `unresolved`: run-specific coverage, assumptions, and several host dependencies are not established.
+Runtime evidence does not receive `reusable`. A returned effective hash does not restore runtime evidence. A saved JSON file does not become trusted because its digests are well formed. The real OpenShell collection remains `unresolved`: loading it does not set in-process trust, `direct_shared_libraries` is `known_not_captured`, and the dependency inventory is incomplete. `actual_coverage` and assumptions stay missing because this prover does not emit them.
 
 ## What is not implemented
 
@@ -33,7 +33,7 @@ These items are not present.
 
 ## Architecture
 
-`cases/` holds the saved experiments. Each case keeps its policy files next to the results those files produced. `assurance/replay.py` reads those files and does not rewrite them. `assurance/tracker.py` compares the loaded historical records. `assurance/evidence.py` describes one new verification request and one collected execution, and decides whether that execution applies to the request. `assurance/collect.py` builds the execution record. `assurance/test_replay.py` checks the saved cases. `assurance/test_validity.py` checks synthetic historical evidence. `assurance/test_collect.py` checks snapshots and collected-evidence rules. The unit tests do not invoke `openshell-prover`.
+`cases/` holds the saved experiments. Each case keeps its policy files next to the results those files produced. `assurance/replay.py` reads those files and does not rewrite them. `assurance/tracker.py` compares the loaded historical records. `assurance/evidence.py` describes one new verification request and one collected execution, and decides whether that execution applies to the request. `assurance/contracts.py` holds the verification contract selected by the executed prover digest. `assurance/collect.py` builds the execution record. `assurance/test_replay.py` checks the saved cases. `assurance/test_validity.py` checks synthetic historical evidence. `assurance/test_collect.py` checks snapshots and collected-evidence rules. The unit tests do not invoke `openshell-prover`.
 
 A value is `recorded` when the original verification or observation stored it. A value is `established` when replay or a later investigation supplies it. Established provenance is kept on the record. It is not relabeled as recorded provenance. Established provenance does not authorize formal reuse. Established provenance does not by itself confirm a historical mismatch.
 
@@ -77,13 +77,14 @@ collection/                   local prover runs and their evidence records
 assurance/replay.py           load cases/ into records
 assurance/tracker.py          compare historical records and classify applicability
 assurance/evidence.py         request, evidence, and collected-evidence applicability
+assurance/contracts.py        verification contract selected by prover digest
 assurance/collect.py          protected snapshots and one prover execution
 assurance/test_replay.py      checks against the saved cases
 assurance/test_validity.py    synthetic historical checks
 assurance/test_collect.py     snapshot and dependency checks
 agent.md                      working rules for the next change
 ARCF_Formal_Evidence_Contract_Design.md
-                              design for a formal evidence contract; not implemented
+                              design for the formal evidence contract implemented here
 ```
 
 ## Evidence validity
@@ -102,7 +103,7 @@ Formal reuse requires all of these on the evidence record and on the subject rec
 
 A prover name and version are not a prover identity. A recorded digest string is not authenticated. The check accepts the character form. It does not hash a known file or a known binary. The SHA-256 of a saved file computed during replay is established provenance. It is not the digest bound to the historical verification. `error`, `unsupported`, and `inconclusive` are not successful verification.
 
-Collected evidence has a separate check in `classify_request`. Reuse requires execution-bound provenance for `parsed_outcome` and for `exit_code` (`captured`, `reported_by_prover`, or `derived`). A missing label or a non-string label stays `unresolved`. One table compares the original prover document with the extracted record: `result` with `parsed_outcome`, `exit_code` with the process exit code, and `check` with `actual_check_type`. A present document field that is not the same typed value is contradictory. For OpenShell Policy Prover 0.1.12 the process exit code must be 0 for `within_boundary`, 1 for `exceeds_boundary`, 2 for `error`, 3 for `unsupported`, and 3 or 130 for `inconclusive`. Exit 130 is cancellation. Any other pairing is `unresolved`. The outcome text is not rewritten to match the exit code. `exceeds_boundary` with exit 1 can be `reusable` and is still not authorization.
+Collected evidence has a separate check in `classify_request`. The executed prover digest selects a contract from `assurance/contracts.py`. `DEFAULT_CONTRACTS` has one entry, for SHA-256 `c8028d3cfb6c93f2d3fd0422516208834896eedbda6c00eac17f1c030dd68c9b`. A caller can pass another registry. A digest that is not in the registry is `unresolved`, including when `prover_version` is `0.1.12`. Reuse requires execution-bound provenance for `parsed_outcome` and for `exit_code` (`captured`, `reported_by_prover`, or `derived`). The original prover document is required and must be the JSON parsed from captured stdout. A present `result`, `exit_code`, or `check` that is not the same typed value as the extracted field is contradictory. The selected contract's result rows supply the exit codes. For that OpenShell entry the process exit code must be 0 for `within_boundary`, 1 for `exceeds_boundary`, 2 for `error`, 3 for `unsupported`, and 3 or 130 for `inconclusive`. Exit 130 is cancellation. `error`, `unsupported`, and `inconclusive` are not successful verification. Any other pairing is `unresolved`. The outcome text is not rewritten to match the exit code. `exceeds_boundary` with exit 1 can be `reusable` and is still not authorization. A reusable reason names the contract id and says the modeled domains and documented assumptions are contract knowledge.
 
 `schema_version` must be an `int`. Boolean `True` is not schema version 1, even though Python treats `True == 1`. `parse_errors` must be a tuple or list of strings. `None` is not an empty sequence. Only an empty sequence continues. A dependency provenance value that is present and is not a non-empty string is malformed even when the provenance map has a valid label for that dependency. These are structural checks. They do not establish that the evidence is authentic, and they do not establish that the environment was complete.
 
@@ -153,10 +154,10 @@ The provider and network experiments were run on OpenShell 0.1.12. This reposito
 - A same-line `Connection refused` together with a policy phrase is classified as `connect_failed`.
 - The collector user and root can clear `UF_IMMUTABLE`. The protected copy does not bind dyld or the shared cache.
 - A prover digest is the hash of the executed copy. It is not a publisher signature.
-- The real OpenShell record does not justify dependency completeness. `actual_coverage` and assumptions stay missing, so that record is not `reusable`.
+- The real OpenShell record does not justify dependency completeness. `direct_shared_libraries` is `known_not_captured`. `actual_coverage` and assumptions stay missing, and a static-domain contract does not treat that absence as an observation that was dropped. The saved file is not `reusable`.
 - Snapshot protection is the macOS user-immutable flag. This collector does not implement another operating system.
 - The in-process trust flag does not confine code that can construct a `VerificationEvidence` object.
-- The exit-code table is the documented 0.1.12 CLI contract. It does not prove that the executed binary is that build. The structural checks added here do not prove it either.
+- The exit-code table is the documented 0.1.12 contract selected by the executed digest. A matching version string does not prove that the executed binary is that build. The registry is only as trustworthy as this source tree and the review it cites.
 - An unrecognized dependency model does not confirm a dependency mismatch, and it does not authorize reuse.
 - `coverage.domains` on a 0.1.12 result is the static modeled-domain list. It is not the coverage of that run.
 - The 0.1.12 JSON result has no assumptions field. A missing assumptions field stays missing.
@@ -175,19 +176,19 @@ The result JSON has no assumptions field. The written assumptions are the model 
 
 The containment function takes the two policy strings, the timeout, and a cancellation flag. On this Mac the binary's load commands are `/usr/lib/libc++.1.dylib`, `/usr/lib/libiconv.2.dylib`, and `/usr/lib/libSystem.B.dylib`. There is no separate `libz3` load command. Those three libraries live in the dyld shared cache. A digest of the prover file does not identify that cache. The command does not take a sandbox image or a gateway configuration.
 
-A collected record can be tied to this contract only when its prover digest is the digest above and is execution-bound, its evidence schema version is the integer 1, its check and outcome and exit code agree with the document and with the table, both outcome and exit provenance are execution-bound, `parse_errors` is empty, reported coverage is not treated as run coverage, assumptions remain missing unless a run recorded them, and the host dependency inventory is actually complete. The saved OpenShell run is not complete: `direct_shared_libraries` is `known_not_captured`, assumptions and `actual_coverage` are missing, and the completeness claim is `incomplete`. The classifier does not treat a matching digest as authorization.
+`classify_request` ties a collected record to this contract only when the executed digest is the digest above, the evidence schema version is the integer 1, the prover document is the captured stdout, the check and outcome and exit code agree with that document and with the contract rows, both outcome and exit provenance are execution-bound, `parse_errors` is empty, reported coverage matches the static domain list, `actual_coverage` and assumptions remain missing, and the host dependency inventory meets `arcf-host-prover-v1`. The saved OpenShell run is not complete: `direct_shared_libraries` is `known_not_captured`, and the completeness claim is `incomplete`. A saved file also leaves `_in_process_trust` false. The classifier does not treat a matching digest as authorization.
 
 A controlled container is not required to run this check. The CLI reads two local files and does not contact a gateway. A container would not answer the image questions the model already refuses. A controlled environment would be required for a claim this contract does not make: that a live sandbox enforced the candidate.
 
 ## Formal evidence contract
 
-`ARCF_Formal_Evidence_Contract_Design.md` is a design on `dev/formal-evidence-contract`. The classifier does not implement it. A synthetic in-process record can still be `reusable` when the prover document is missing, empty, or not an object, when the document schema version is not the integer `1`, or when the prover version disagrees with the document. A digest that is not the release digest still reaches the 0.1.12 exit table when the request names that same digest. The saved OpenShell collection stays `unresolved`. The design does not authorize runtime reuse or a production gate.
+`ARCF_Formal_Evidence_Contract_Design.md` is the design this branch implements. `assurance/contracts.py` is the registry. `classify_request` selects an entry by the executed prover digest. A missing, empty, or non-object prover document stays `unresolved`. A document schema version other than the contract integer, including boolean `True`, stays `unresolved`. A version string does not select the release contract. Copying the static domains into `actual_coverage`, or filling `assumptions` for this prover, stays `unresolved`. The saved OpenShell collection stays `unresolved`. The contract does not authorize runtime reuse or a production gate.
 
-The OpenShell 0.1.12 reading above is research. It is not yet a registry the classifier consults.
+The OpenShell 0.1.12 reading above is the research stored in that registry. It is not a field the prover emitted.
 
 ## What remains a choice
 
-The design is waiting for review. Implementation of that contract is the step after the design is accepted. It is not this change.
+The design's open questions stay open. This branch does not identify the dyld shared cache, store the contract id on the evidence, require the counterexample object, or generalize `collect.py` beyond OpenShell.
 
 ## What is here
 
@@ -294,4 +295,4 @@ OpenShell 0.1.12 is installed with Homebrew. The local gateway uses the Docker d
 
 The filesystem case is grouped by comparison, as agreed in `agent.md`. The provider case, including detach on `arcf-detach-dns`, is in `cases/provider-attachment/`. The network control and the open-connection detach are in `cases/network-boundary/`. The five filesystem prover results are saved. `inconclusive` here is the rule limit, not a solver timeout. `assurance/` replays those saved files. The evidence-validity rules above are implemented.
 
-Formal evidence collection is implemented. `assurance/collect.py` snapshots the policies and the prover, runs that protected copy, and writes `evidence.json`. The saved OpenShell 0.1.12 run of that collector is `unresolved` because run-specific coverage, assumptions, and several host dependencies are not established. Live runtime evidence collection is not implemented. The sandbox observations in `cases/` are historical files. Replay reads them. It does not start a sandbox, and runtime evidence is not reused.
+Formal evidence collection is implemented. `assurance/collect.py` snapshots the policies and the prover, runs that protected copy, and writes `evidence.json`. The saved OpenShell 0.1.12 run of that collector is `unresolved` because a loaded file is not trusted and the host dependency inventory is incomplete. Live runtime evidence collection is not implemented. The sandbox observations in `cases/` are historical files. Replay reads them. It does not start a sandbox, and runtime evidence is not reused.

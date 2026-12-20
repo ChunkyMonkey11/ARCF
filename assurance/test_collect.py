@@ -12,8 +12,15 @@ import stat
 import subprocess
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
+from assurance.contracts import (
+    DEFAULT_CONTRACTS,
+    RELEASE_PROVER_DIGEST,
+    contract_for_digest,
+    openshell_static_contract,
+)
 from assurance.collect import (
     SnapshotError,
     capture_pair,
@@ -37,6 +44,7 @@ from assurance.evidence import (
     classify_request,
     evidence_document,
     evidence_from_document,
+    load_evidence,
 )
 from assurance.replay import _formal_check
 from assurance.tracker import Missing, classify_formal
@@ -249,11 +257,16 @@ class CollectedApplicabilityTests(unittest.TestCase):
         """Fails if a complete in-process record cannot apply to a request with no outcome."""
         request = _request()
         self.assertNotIn("outcome", VerificationRequest.__dataclass_fields__)
-        verdict = classify_request(_evidence(), request)
+        verdict = classify_request(_contract_evidence(), _contract_request(), _test_contracts())
         self.assertEqual(verdict.status, "reusable")
         self.assertEqual(verdict.outcome, "within_boundary")
         self.assertEqual(verdict.basis, "recorded")
-        self.assertEqual(verdict.reason, "recorded formal inputs match")
+        self.assertIn("recorded formal inputs match", verdict.reason)
+        self.assertIn("test-openshell-policy-prover", verdict.reason)
+        self.assertIn("contract knowledge", verdict.reason)
+        reusable_evidence = _contract_evidence()
+        self.assertIsNone(reusable_evidence.actual_coverage)
+        self.assertIsNone(reusable_evidence.assumptions)
 
     def test_changed_candidate_boundary_prover_and_timeout_are_stale(self):
         """Fails if a changed captured dependency is not stale."""
@@ -274,22 +287,22 @@ class CollectedApplicabilityTests(unittest.TestCase):
     def test_missing_assumptions_coverage_and_dependencies_are_unresolved(self):
         """Fails if a missing assumption, coverage, or dependency becomes reuse or a mismatch."""
         missing_assumptions = classify_request(
-            _evidence(assumptions=None, provenance={"assumptions": "missing"}),
-            _request(assumptions=None),
+            _contract_evidence(),
+            _contract_request(assumptions=("recorded-assumption",)),
+            _test_contracts(),
         )
         self.assertEqual(missing_assumptions.status, "unresolved")
         self.assertIn("assumptions", missing_assumptions.reason)
+        self.assertIn("outside the recognized contract", missing_assumptions.reason)
         self.assertNotIn("confirmed mismatch", missing_assumptions.reason)
         missing_coverage = classify_request(
-            _evidence(
-                actual_coverage=None,
-                reported_coverage=("filesystem", "network_l4", "network_rest", "process", "landlock"),
-                provenance={"actual_coverage": "missing", "reported_coverage": "reported_by_prover"},
-            ),
-            _request(required_coverage=("filesystem",)),
+            _contract_evidence(),
+            _contract_request(required_coverage=("filesystem",)),
+            _test_contracts(),
         )
         self.assertEqual(missing_coverage.status, "unresolved")
-        self.assertIn("required coverage", missing_coverage.reason)
+        self.assertIn("coverage", missing_coverage.reason)
+        self.assertIn("outside the recognized contract", missing_coverage.reason)
         self.assertNotEqual(missing_coverage.status, "reusable")
         unknown = classify_request(
             _evidence(
@@ -348,11 +361,15 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertIn("check type", check.reason)
         self.assertNotIn("confirmed mismatch", check.reason)
         coverage = classify_request(
-            _evidence(actual_coverage=("filesystem", "  ")),
-            _request(required_coverage=("filesystem", "  ")),
+            _contract_evidence(
+                actual_coverage=("filesystem", "  "),
+                provenance={"actual_coverage": "reported_by_prover"},
+            ),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(coverage.status, "unresolved")
-        self.assertIn("required coverage", coverage.reason)
+        self.assertIn("reported coverage was recorded as run coverage", coverage.reason)
         self.assertNotIn("confirmed mismatch", coverage.reason)
         historical_check = classify_formal(
             _formal("evidence.json", check_type="   "),
@@ -416,8 +433,9 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertIn("outcome and process exit code are incompatible", error_output["parse_errors"])
         self.assertNotIn("within_boundary", error_output["parse_errors"])
         error = classify_request(
-            _evidence(parsed_outcome="error", exit_code=0),
-            _request(),
+            _contract_evidence(parsed_outcome="error", exit_code=0),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(error.outcome, "error")
         self.assertEqual(error.status, "unresolved")
@@ -437,8 +455,9 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertEqual(exceeds_output["parsed_outcome"], "exceeds_boundary")
         self.assertIn("outcome and process exit code are incompatible", exceeds_output["parse_errors"])
         exceeds = classify_request(
-            _evidence(parsed_outcome="exceeds_boundary", exit_code=0),
-            _request(),
+            _contract_evidence(parsed_outcome="exceeds_boundary", exit_code=0),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(exceeds.outcome, "exceeds_boundary")
         self.assertNotEqual(exceeds.outcome, "within_boundary")
@@ -534,8 +553,12 @@ class CollectedApplicabilityTests(unittest.TestCase):
     def test_matching_dependencies_do_not_authorize_reuse_alone(self):
         """Fails if a matching dependency inventory hides a missing assumption."""
         verdict = classify_request(
-            _evidence(assumptions=None, provenance={"assumptions": "missing"}),
-            _request(),
+            _contract_evidence(
+                assumptions=("recorded-assumption",),
+                provenance={"assumptions": "reported_by_prover"},
+            ),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(verdict.status, "unresolved")
         self.assertIn("assumptions", verdict.reason)
@@ -672,6 +695,7 @@ class CollectedApplicabilityTests(unittest.TestCase):
         missing = classify_request(
             _evidence(provenance={"parsed_outcome": "missing"}),
             _request(),
+            _test_contracts(),
         )
         self.assertEqual(missing.status, "unresolved")
         self.assertEqual(missing.reason, "missing outcome provenance")
@@ -680,12 +704,13 @@ class CollectedApplicabilityTests(unittest.TestCase):
         absent.provenance = {
             key: value for key, value in absent.provenance.items() if key != "parsed_outcome"
         }
-        absent_verdict = classify_request(absent, _request())
+        absent_verdict = classify_request(absent, _request(), _test_contracts())
         self.assertEqual(absent_verdict.status, "unresolved")
         self.assertNotEqual(absent_verdict.status, "reusable")
         contradictory = classify_request(
             _evidence(prover_document={"result": "exceeds_boundary"}),
             _request(),
+            _test_contracts(),
         )
         self.assertEqual(contradictory.status, "unresolved")
         self.assertEqual(contradictory.reason, "contradictory outcome provenance")
@@ -709,14 +734,19 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertEqual(invalid["parsed_outcome"], "within_boundary")
         self.assertIn("outcome and process exit code are incompatible", invalid["parse_errors"])
         self.assertIn("outcome and prover JSON exit_code are incompatible", invalid["parse_errors"])
-        rejected = classify_request(_evidence(exit_code=42), _request())
+        rejected = classify_request(
+            _contract_evidence(exit_code=42),
+            _contract_request(),
+            _test_contracts(),
+        )
         self.assertEqual(rejected.status, "unresolved")
         self.assertEqual(rejected.reason, "outcome and exit code are incompatible")
         self.assertEqual(rejected.outcome, "within_boundary")
         self.assertNotEqual(rejected.status, "reusable")
         exceeds_with_success_exit = classify_request(
-            _evidence(parsed_outcome="exceeds_boundary", exit_code=0),
-            _request(),
+            _contract_evidence(parsed_outcome="exceeds_boundary", exit_code=0),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(exceeds_with_success_exit.status, "unresolved")
         self.assertEqual(exceeds_with_success_exit.outcome, "exceeds_boundary")
@@ -740,12 +770,15 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertNotIn("outcome and process exit code are incompatible", interpreted["parse_errors"])
         self.assertNotIn("outcome and prover JSON exit_code are incompatible", interpreted["parse_errors"])
         verdict = classify_request(
-            _evidence(parsed_outcome="exceeds_boundary", exit_code=1),
-            _request(),
+            _contract_evidence(parsed_outcome="exceeds_boundary", exit_code=1),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(verdict.status, "reusable")
         self.assertEqual(verdict.outcome, "exceeds_boundary")
         self.assertIn("not authorization", verdict.reason)
+        self.assertIn("contract knowledge", verdict.reason)
+        self.assertIsNone(_contract_evidence(parsed_outcome="exceeds_boundary", exit_code=1).actual_coverage)
         cancelled = interpret_prover_output(
             json.dumps(
                 {
@@ -887,9 +920,10 @@ class CollectedApplicabilityTests(unittest.TestCase):
 
     def test_explicit_absence_identities_remain_reusable(self):
         """Fails if a supported absence identity is rejected as a malformed digest."""
-        verdict = classify_request(_evidence(), _request())
+        verdict = classify_request(_contract_evidence(), _contract_request(), _test_contracts())
         self.assertEqual(verdict.status, "reusable")
         self.assertEqual(verdict.outcome, "within_boundary")
+        self.assertIn("contract knowledge", verdict.reason)
         names = {item.name: item for item in _complete_dependencies()}
         self.assertIsNone(names["sandbox_image"].digest)
         self.assertEqual(names["sandbox_image"].identity, ABSENCE_IDENTITIES["sandbox_image"])
@@ -901,29 +935,15 @@ class CollectedApplicabilityTests(unittest.TestCase):
 
     def test_agreeing_prover_document_stays_reusable(self):
         """Fails if a prover document that repeats the recorded facts blocks reuse."""
-        verdict = classify_request(
-            _evidence(
-                prover_document={
-                    "result": "within_boundary",
-                    "exit_code": 0,
-                    "check": "boundary",
-                }
-            ),
-            _request(),
-        )
+        verdict = classify_request(_contract_evidence(), _contract_request(), _test_contracts())
         self.assertEqual(verdict.status, "reusable")
-        self.assertEqual(verdict.reason, "recorded formal inputs match")
+        self.assertIn("recorded formal inputs match", verdict.reason)
+        self.assertIn("test-openshell-policy-prover", verdict.reason)
+        self.assertIn("contract knowledge", verdict.reason)
         violation = classify_request(
-            _evidence(
-                parsed_outcome="exceeds_boundary",
-                exit_code=1,
-                prover_document={
-                    "result": "exceeds_boundary",
-                    "exit_code": 1,
-                    "check": "boundary",
-                },
-            ),
-            _request(),
+            _contract_evidence(parsed_outcome="exceeds_boundary", exit_code=1),
+            _contract_request(),
+            _test_contracts(),
         )
         self.assertEqual(violation.status, "reusable")
         self.assertEqual(violation.outcome, "exceeds_boundary")
@@ -934,6 +954,7 @@ class CollectedApplicabilityTests(unittest.TestCase):
         exit_code = classify_request(
             _evidence(prover_document={"result": "within_boundary", "exit_code": 1, "check": "boundary"}),
             _request(),
+            _test_contracts(),
         )
         self.assertEqual(exit_code.status, "unresolved")
         self.assertEqual(exit_code.reason, "contradictory exit code")
@@ -943,6 +964,7 @@ class CollectedApplicabilityTests(unittest.TestCase):
         check_type = classify_request(
             _evidence(prover_document={"result": "within_boundary", "exit_code": 0, "check": "equivalence"}),
             _request(),
+            _test_contracts(),
         )
         self.assertEqual(check_type.status, "unresolved")
         self.assertEqual(check_type.reason, "contradictory check type")
@@ -954,6 +976,7 @@ class CollectedApplicabilityTests(unittest.TestCase):
         verdict = classify_request(
             _evidence(provenance={"exit_code": "missing"}),
             _request(),
+            _test_contracts(),
         )
         self.assertEqual(verdict.status, "unresolved")
         self.assertEqual(verdict.reason, "missing exit code provenance")
@@ -1036,6 +1059,226 @@ class CollectedApplicabilityTests(unittest.TestCase):
         self.assertEqual(malformed_dependency.status, "stale")
         self.assertIn("candidate content", malformed_dependency.reason)
         self.assertNotIn("dependency child_environment", malformed_dependency.reason)
+        missing_document = classify_request(
+            _evidence(prover_document=None),
+            _request(candidate_digest=OTHER),
+        )
+        self.assertEqual(missing_document.status, "stale")
+        self.assertIn("candidate content", missing_document.reason)
+        self.assertNotIn("prover document", missing_document.reason)
+        self.assertNotEqual(missing_document.status, "reusable")
+
+
+class ContractRegistryTests(unittest.TestCase):
+    def test_release_digest_selects_the_openshell_contract(self):
+        """Fails if the measured prover digest is not the default contract."""
+        selected = contract_for_digest(RELEASE_PROVER_DIGEST, DEFAULT_CONTRACTS)
+        self.assertIsNotNone(selected)
+        self.assertEqual(selected.contract_id, "openshell-policy-prover-0.1.12-aarch64-apple-darwin")
+        self.assertTrue(all(row.authorizes is False for row in selected.results))
+        self.assertEqual(selected.coverage.kind, "static_modeled_domains")
+        self.assertFalse(selected.assumptions.recorded_by_prover)
+
+    def test_synthetic_digest_is_not_in_the_default_registry(self):
+        """Fails if a unit-test digest is treated as the published prover."""
+        self.assertIsNone(contract_for_digest(PROVER, DEFAULT_CONTRACTS))
+        self.assertEqual(len(DEFAULT_CONTRACTS), 1)
+        self.assertNotEqual(DEFAULT_CONTRACTS[0].builds[0].digest, PROVER)
+
+    def test_version_string_does_not_select_a_contract(self):
+        """Fails if 0.1.12 is used as a lookup key."""
+        self.assertIsNone(contract_for_digest("0.1.12", DEFAULT_CONTRACTS))
+
+
+class ContractValidationTests(unittest.TestCase):
+    def test_incomplete_prover_documents_are_unresolved(self):
+        """Fails if a missing, empty, or non-object prover document is reusable."""
+        missing = classify_request(
+            _contract_evidence(prover_document=None, stdout=""),
+            _contract_request(),
+            _test_contracts(),
+        )
+        self.assertEqual(missing.status, "unresolved")
+        self.assertEqual(missing.reason, "prover document is missing")
+        self.assertNotEqual(missing.status, "reusable")
+        empty = classify_request(
+            _contract_evidence(prover_document={}, stdout="{}"),
+            _contract_request(),
+            _test_contracts(),
+        )
+        self.assertEqual(empty.status, "unresolved")
+        self.assertNotEqual(empty.status, "reusable")
+        for value in ("document", ["document"], 1):
+            with self.subTest(value=type(value).__name__):
+                verdict = classify_request(
+                    _contract_evidence(prover_document=value, stdout=""),
+                    _contract_request(),
+                    _test_contracts(),
+                )
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(verdict.reason, "prover document is not an object")
+                self.assertNotEqual(verdict.status, "reusable")
+
+    def test_bad_document_schema_and_version_are_unresolved(self):
+        """Fails if a non-integer schema or a contradictory version is reusable."""
+        for schema in (2, True, "1"):
+            with self.subTest(schema=schema):
+                evidence = _contract_evidence()
+                document = dict(evidence.prover_document)
+                document["schema_version"] = schema
+                evidence.prover_document = document
+                evidence.stdout = json.dumps(document)
+                verdict = classify_request(evidence, _contract_request(), _test_contracts())
+                self.assertEqual(verdict.status, "unresolved")
+                self.assertEqual(verdict.reason, "prover document schema is not supported")
+                self.assertNotEqual(verdict.status, "reusable")
+        evidence = _contract_evidence()
+        document = dict(evidence.prover_document)
+        document["prover_version"] = "9.9.9"
+        evidence.prover_document = document
+        evidence.stdout = json.dumps(document)
+        contradicted = classify_request(evidence, _contract_request(), _test_contracts())
+        self.assertEqual(contradicted.status, "unresolved")
+        self.assertEqual(contradicted.reason, "contradictory prover version")
+        self.assertNotEqual(contradicted.status, "reusable")
+
+    def test_version_string_without_the_release_digest_is_unrecognized(self):
+        """Fails if version 0.1.12 selects the release contract for a different digest."""
+        digest = "ab" * 32
+        verdict = classify_request(
+            _contract_evidence(prover_digest=digest, prover_version="0.1.12"),
+            _contract_request(prover_digest=digest),
+        )
+        self.assertEqual(verdict.status, "unresolved")
+        self.assertEqual(verdict.reason, "no recognized verification contract")
+        self.assertNotEqual(verdict.status, "reusable")
+
+    def test_candidate_mismatch_stays_stale_when_the_document_is_bad(self):
+        """Fails if a bad document hides a candidate mismatch or the reverse."""
+        missing = classify_request(
+            _contract_evidence(prover_document=None, stdout=""),
+            _contract_request(candidate_digest=OTHER),
+            _test_contracts(),
+        )
+        self.assertEqual(missing.status, "stale")
+        self.assertIn("candidate content", missing.reason)
+        self.assertNotIn("prover document", missing.reason)
+        evidence = _contract_evidence()
+        document = dict(evidence.prover_document)
+        document["prover_version"] = "9.9.9"
+        evidence.prover_document = document
+        evidence.stdout = json.dumps(document)
+        version = classify_request(
+            evidence,
+            _contract_request(candidate_digest=OTHER),
+            _test_contracts(),
+        )
+        self.assertEqual(version.status, "stale")
+        self.assertIn("candidate content", version.reason)
+        self.assertNotEqual(version.status, "reusable")
+
+    def test_static_contract_scopes_a_coherent_record(self):
+        """Fails if a coherent static-domain record omits the contract from the reason."""
+        verdict = classify_request(_contract_evidence(), _contract_request(), _test_contracts())
+        self.assertEqual(verdict.status, "reusable")
+        self.assertIn("test-openshell-policy-prover", verdict.reason)
+        self.assertIn("contract knowledge", verdict.reason)
+        self.assertIn("recorded formal inputs match", verdict.reason)
+        self.assertIsNone(_contract_evidence().actual_coverage)
+        self.assertIsNone(_contract_evidence().assumptions)
+        violation = classify_request(
+            _contract_evidence(parsed_outcome="exceeds_boundary", exit_code=1),
+            _contract_request(),
+            _test_contracts(),
+        )
+        self.assertEqual(violation.status, "reusable")
+        self.assertIn("not authorization", violation.reason)
+        self.assertIn("contract knowledge", violation.reason)
+
+    def test_release_digest_uses_the_default_contract(self):
+        """Fails if the measured digest does not select the default registry entry.
+
+        The dependency digests in this record are fixtures. They are not a
+        measurement of the dyld shared cache.
+        """
+        verdict = classify_request(
+            _contract_evidence(prover_digest=RELEASE_PROVER_DIGEST),
+            _contract_request(prover_digest=RELEASE_PROVER_DIGEST),
+        )
+        self.assertEqual(verdict.status, "reusable")
+        self.assertIn("openshell-policy-prover-0.1.12-aarch64-apple-darwin", verdict.reason)
+        self.assertIn("contract knowledge", verdict.reason)
+
+    def test_invented_coverage_and_assumptions_are_unresolved(self):
+        """Fails if static domains or documented assumptions are stored as observations."""
+        domains = ("filesystem", "network_l4", "network_rest", "process", "landlock")
+        copied_coverage = classify_request(
+            _contract_evidence(
+                actual_coverage=domains,
+                provenance={"actual_coverage": "reported_by_prover"},
+            ),
+            _contract_request(),
+            _test_contracts(),
+        )
+        self.assertEqual(copied_coverage.status, "unresolved")
+        self.assertEqual(copied_coverage.reason, "reported coverage was recorded as run coverage")
+        self.assertNotEqual(copied_coverage.status, "reusable")
+        copied_assumptions = classify_request(
+            _contract_evidence(
+                assumptions=("The two files are the policies under comparison.",),
+                provenance={"assumptions": "reported_by_prover"},
+            ),
+            _contract_request(),
+            _test_contracts(),
+        )
+        self.assertEqual(copied_assumptions.status, "unresolved")
+        self.assertEqual(copied_assumptions.reason, "assumptions were not emitted by this prover")
+        self.assertNotEqual(copied_assumptions.status, "reusable")
+        requested = classify_request(
+            _contract_evidence(),
+            _contract_request(required_coverage=("filesystem",)),
+            _test_contracts(),
+        )
+        self.assertEqual(requested.status, "unresolved")
+        self.assertEqual(requested.reason, "request coverage is outside the recognized contract")
+        self.assertNotEqual(requested.status, "stale")
+
+    def test_saved_openshell_run_stays_unresolved(self):
+        """Fails if loading the saved collection, or trusting it in process, makes it reusable."""
+        loaded = load_evidence(Path("collection/prover-identity/within/evidence.json"))
+        self.assertFalse(loaded.trusted_local)
+        loaded_verdict = classify_request(loaded, _request())
+        self.assertEqual(loaded_verdict.status, "unresolved")
+        self.assertEqual(loaded_verdict.reason, "evidence authenticity is not established")
+        self.assertNotEqual(loaded_verdict.status, "reusable")
+        trusted = replace(loaded, _in_process_trust=True)
+        self.assertTrue(trusted.trusted_local)
+        self.assertEqual(trusted.actual_coverage, None)
+        self.assertEqual(trusted.assumptions, None)
+        libraries = {item.name: item for item in trusted.dependencies}
+        self.assertEqual(libraries["direct_shared_libraries"].status, "known_not_captured")
+        projected = classify_request(
+            trusted,
+            _request(
+                candidate_digest=trusted.candidate_digest,
+                boundary_digest=trusted.boundary_digest,
+                prover_digest=trusted.prover_digest,
+                check_type=trusted.actual_check_type,
+                timeout=trusted.timeout,
+                required_coverage=None,
+                assumptions=None,
+                dependencies=trusted.dependencies,
+                dependency_model=trusted.dependency_model,
+                dependency_completeness=trusted.dependency_completeness,
+            ),
+        )
+        self.assertEqual(projected.status, "unresolved")
+        self.assertNotEqual(projected.status, "reusable")
+        self.assertTrue(
+            "unresolved dependencies" in projected.reason
+            or "dependency completeness" in projected.reason
+            or "unknown dependencies" in projected.reason
+        )
 
 
 def _request(**overrides):
@@ -1160,3 +1403,95 @@ def _evidence(**overrides):
     values.update(overrides)
     values["provenance"] = provenance
     return VerificationEvidence(**values)
+
+
+def _test_contracts():
+    return (openshell_static_contract(PROVER, "test-openshell-policy-prover"),)
+
+
+def _contract_request(**overrides):
+    values = {"required_coverage": None, "assumptions": None}
+    values.update(overrides)
+    return _request(**values)
+
+
+def _contract_evidence(**overrides):
+    """In-process record shaped for a static-domain contract.
+
+    actual_coverage and assumptions stay missing unless a test overrides
+    them. The dependency digests are fixtures.
+    """
+
+    document_supplied = "prover_document" in overrides
+    stdout_supplied = "stdout" in overrides
+    supplied_document = overrides.pop("prover_document", None)
+    supplied_stdout = overrides.pop("stdout", None)
+    provenance = {
+        "actual_coverage": PROVENANCE_MISSING,
+        "assumptions": PROVENANCE_MISSING,
+        "prover_version": "reported_by_prover",
+        "reported_coverage": "reported_by_prover",
+    }
+    provenance.update(overrides.pop("provenance", {}))
+    if "environment" in overrides:
+        environment = overrides.pop("environment")
+    else:
+        environment = {
+            "prover_version_command": "openshell-prover 0.1.12",
+            "prover_version_command_exit": 0,
+        }
+    if "integrity" in overrides:
+        integrity = overrides.pop("integrity")
+    else:
+        integrity = {"executed_path_is_snapshot": True}
+    argv_supplied = "argv" in overrides
+    evidence = _evidence(
+        reported_coverage=overrides.pop("reported_coverage", ("filesystem", "network_l4", "network_rest", "process", "landlock")),
+        actual_coverage=overrides.pop("actual_coverage", None),
+        assumptions=overrides.pop("assumptions", None),
+        environment=environment,
+        integrity=integrity,
+        provenance=provenance,
+        **overrides,
+    )
+    if not argv_supplied:
+        timeout = evidence.timeout if isinstance(evidence.timeout, str) else "10s"
+        evidence.argv = (
+            evidence.prover_snapshot,
+            "check",
+            evidence.candidate_snapshot,
+            "--boundary",
+            evidence.boundary_snapshot,
+            "--timeout",
+            timeout,
+        )
+    if document_supplied:
+        document = supplied_document
+    else:
+        reported = evidence.reported_coverage
+        domains = list(reported) if isinstance(reported, (tuple, list)) else [
+            "filesystem",
+            "network_l4",
+            "network_rest",
+            "process",
+            "landlock",
+        ]
+        document = {
+            "schema_version": 1,
+            "prover_version": evidence.prover_version,
+            "check": evidence.actual_check_type,
+            "result": evidence.parsed_outcome,
+            "exit_code": evidence.exit_code,
+            "coverage": {"domains": domains},
+            "inputs": {
+                "candidate": evidence.candidate_snapshot,
+                "boundary": evidence.boundary_snapshot,
+            },
+        }
+    if stdout_supplied:
+        stdout = supplied_stdout
+    else:
+        stdout = json.dumps(document) if isinstance(document, dict) else ""
+    evidence.prover_document = document
+    evidence.stdout = stdout
+    return evidence

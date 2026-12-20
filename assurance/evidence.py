@@ -12,6 +12,7 @@ import json
 import re
 from dataclasses import dataclass, field
 
+from assurance.contracts import DEFAULT_CONTRACTS, contract_for_digest
 from assurance.tracker import Applicability, Missing, _assumption_value, _coverage_value
 
 EVIDENCE_SCHEMA_VERSION = 1
@@ -371,23 +372,23 @@ def evidence_from_document(document):
     )
 
 
-def classify_request(evidence, request):
+def classify_request(evidence, request, contracts=None):
     """Decide whether collected evidence applies to a request.
 
     The request does not need an outcome. A saved JSON document is not
-    trusted just because its digests are well formed. Missing assumptions,
-    missing run-specific coverage, and incomplete environment dependencies
-    stay unresolved. error, unsupported, and inconclusive are not success.
+    trusted just because its digests are well formed. The executed prover
+    digest selects a verification contract. The version string does not.
+    A static-domain contract scopes the claim by that contract's modeled
+    domains and documented assumptions. Those facts stay contract knowledge.
+    error, unsupported, and inconclusive are not success.
     exceeds_boundary can match and is still not an authorization.
-    Outcome provenance must be execution-bound. The exit code must be the
-    one OpenShell Policy Prover 0.1.12 assigns to that result, and that
-    exit code needs the same kind of provenance. A saved prover document
-    that disagrees with the extracted result, exit code, or check type
-    is not reusable. schema_version must be an int. parse_errors must be
-    a sequence of strings, and an empty sequence is the only sequence
-    that can continue. These checks are structural. They do not establish
-    authenticity or environmental completeness. A confirmed mismatch of
-    another recorded field is still stale.
+    Outcome provenance must be execution-bound. The exit code must be a
+    reusable row of the selected contract. The original prover document
+    must be the captured stdout. schema_version must be an int.
+    parse_errors must be a sequence of strings, and an empty sequence is
+    the only sequence that can continue. These checks are structural.
+    They do not establish authenticity or environmental completeness.
+    A confirmed mismatch of another recorded field is still stale.
     """
 
     if not isinstance(evidence, VerificationEvidence):
@@ -498,8 +499,6 @@ def classify_request(evidence, request):
         mismatches,
         missing,
     ) or compared
-    compared = _compare_coverage(evidence, request, mismatches, missing) or compared
-    compared = _compare_assumptions(evidence, request, mismatches, missing) or compared
     compared = _compare_dependencies(evidence, request, mismatches, missing) or compared
 
     basis = "recorded" if compared else "missing"
@@ -521,47 +520,86 @@ def classify_request(evidence, request):
             request.source,
             basis,
         )
-    outcome_problem = _recorded_fact_problem(evidence)
-    if outcome_problem:
+    registry = DEFAULT_CONTRACTS if contracts is None else contracts
+    selected = contract_for_digest(evidence.prover_digest, registry)
+    if selected is None:
         return _verdict(
             "unresolved",
             outcome,
-            outcome_problem,
+            "no recognized verification contract",
             evidence.source,
             request.source,
             basis,
         )
-    if outcome in UNSUCCESSFUL_VERDICTS:
+    if selected.coverage.kind == "run_specific":
+        compared = _compare_coverage(evidence, request, mismatches, missing) or compared
+        compared = _compare_assumptions(evidence, request, mismatches, missing) or compared
+        basis = "recorded" if compared else "missing"
+        if mismatches:
+            return _verdict(
+                "stale",
+                outcome,
+                "confirmed mismatch: " + _join(mismatches),
+                evidence.source,
+                request.source,
+                basis,
+            )
+        if missing:
+            return _verdict(
+                "unresolved",
+                outcome,
+                "missing " + _join(missing),
+                evidence.source,
+                request.source,
+                basis,
+            )
+    elif selected.coverage.kind != "static_modeled_domains":
         return _verdict(
             "unresolved",
             outcome,
-            "this result is not a successful verification",
+            "no recognized verification contract",
             evidence.source,
             request.source,
             basis,
         )
-    if outcome not in COMPLETED_VERDICTS:
+    document_problem = _contract_document_problem(evidence, selected)
+    if document_problem:
         return _verdict(
             "unresolved",
             outcome,
-            "no outcome recorded",
+            document_problem,
             evidence.source,
             request.source,
             basis,
         )
-    if not outcome_exit_compatible(outcome, evidence.exit_code):
+    result_problem = _contract_result_problem(selected, outcome, evidence.exit_code)
+    if result_problem:
         return _verdict(
             "unresolved",
             outcome,
-            "outcome and exit code are incompatible",
+            result_problem,
             evidence.source,
             request.source,
             basis,
         )
+    if selected.coverage.kind == "static_modeled_domains":
+        scope_problem = _static_request_scope(request)
+        if scope_problem:
+            return _verdict(
+                "unresolved",
+                outcome,
+                scope_problem,
+                evidence.source,
+                request.source,
+                basis,
+            )
+    reason = (
+        "recorded formal inputs match; contract "
+        + selected.contract_id
+        + "; modeled domains and documented assumptions are contract knowledge"
+    )
     if outcome == "exceeds_boundary":
-        reason = "recorded formal inputs match; exceeds_boundary is not authorization"
-    else:
-        reason = "recorded formal inputs match"
+        reason += "; exceeds_boundary is not authorization"
     return _verdict("reusable", outcome, reason, evidence.source, request.source, basis)
 
 
@@ -872,6 +910,191 @@ _PROVER_DOCUMENT_FACTS = (
     ("exit_code", "exit_code", "contradictory exit code"),
     ("check", "actual_check_type", "contradictory check type"),
 )
+
+
+def _contract_document_problem(evidence, contract):
+    """Return a reason when the prover document does not satisfy the contract.
+
+    A present result, exit code, or check that disagrees is reported before
+    a missing required key. A missing document is not a disagreement.
+    """
+
+    fact = _recorded_fact_problem(evidence)
+    if fact:
+        return fact
+    document = getattr(evidence, "prover_document", None)
+    if document is None:
+        return "prover document is missing"
+    if not isinstance(document, dict):
+        return "prover document is not an object"
+    if not _stdout_matches_document(evidence.stdout, document):
+        return "prover document is not the captured stdout"
+    if any(key not in document for key in contract.document.required_keys):
+        return "prover document is missing required fields"
+    schema = document.get("schema_version")
+    if not _exact_int(schema) or schema != contract.document.schema_version:
+        return "prover document schema is not supported"
+    version_problem = _contract_version_problem(evidence, document, contract)
+    if version_problem:
+        return version_problem
+    if _plain_text(evidence.actual_check_type) not in contract.checks:
+        return "check type is outside the recognized contract"
+    if contract.coverage.kind == "static_modeled_domains":
+        coverage_problem = _static_coverage_problem(evidence, document, contract)
+        if coverage_problem:
+            return coverage_problem
+        assumption_problem = _static_assumption_problem(evidence, contract)
+        if assumption_problem:
+            return assumption_problem
+    execution_problem = _snapshot_execution_problem(evidence, document, contract)
+    if execution_problem:
+        return execution_problem
+    return None
+
+
+def _stdout_matches_document(stdout, document):
+    if not isinstance(stdout, str):
+        return False
+    try:
+        parsed = json.loads(stdout)
+    except (ValueError, TypeError):
+        return False
+    return parsed == document
+
+
+def _contract_version_problem(evidence, document, contract):
+    evidence_version = evidence.prover_version
+    document_version = document.get("prover_version")
+    contract_version = contract.version_string
+    if (
+        not isinstance(evidence_version, str)
+        or evidence_version.strip() == ""
+        or not isinstance(document_version, str)
+        or document_version.strip() == ""
+        or not isinstance(contract_version, str)
+        or contract_version.strip() == ""
+        or evidence_version != document_version
+        or evidence_version != contract_version
+    ):
+        return "contradictory prover version"
+    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
+    if provenance.get("prover_version") != PROVENANCE_REPORTED:
+        return "missing prover version provenance"
+    environment = evidence.environment if isinstance(evidence.environment, dict) else {}
+    command = environment.get("prover_version_command")
+    command_exit = environment.get("prover_version_command_exit")
+    if not isinstance(command, str) or contract_version not in command.split():
+        return "contradictory prover version"
+    if not _exact_int(command_exit) or command_exit != 0:
+        return "contradictory prover version"
+    return None
+
+
+def _result_rows(contract, outcome):
+    return tuple(row for row in contract.results if row.result == outcome)
+
+
+def _static_coverage_problem(evidence, document, contract):
+    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
+    if provenance.get("actual_coverage") != PROVENANCE_MISSING or evidence.actual_coverage is not None:
+        return "reported coverage was recorded as run coverage"
+    rows = _result_rows(contract, evidence.parsed_outcome)
+    reusable = any(row.reusable and row.authorizes is False for row in rows)
+    if not reusable:
+        return None
+    if provenance.get("reported_coverage") != PROVENANCE_REPORTED:
+        return "reported coverage does not match the recognized contract"
+    domains = _document_domains(document.get("coverage"))
+    expected = tuple(contract.coverage.domains)
+    reported = evidence.reported_coverage
+    if isinstance(reported, list):
+        reported = tuple(reported)
+    if domains != expected or reported != expected:
+        return "reported coverage does not match the recognized contract"
+    return None
+
+
+def _document_domains(coverage):
+    if not isinstance(coverage, dict):
+        return None
+    domains = coverage.get("domains")
+    if not isinstance(domains, (list, tuple)):
+        return None
+    if any(not isinstance(item, str) or item.strip() == "" for item in domains):
+        return None
+    return tuple(domains)
+
+
+def _static_assumption_problem(evidence, contract):
+    if contract.assumptions.recorded_by_prover:
+        return None
+    provenance = evidence.provenance if isinstance(evidence.provenance, dict) else {}
+    if provenance.get("assumptions") != PROVENANCE_MISSING or evidence.assumptions is not None:
+        return "assumptions were not emitted by this prover"
+    return None
+
+
+def _snapshot_execution_problem(evidence, document, contract):
+    integrity = evidence.integrity if isinstance(evidence.integrity, dict) else {}
+    if integrity.get("executed_path_is_snapshot") is not True:
+        return "snapshot execution is not recorded"
+    argv = evidence.argv
+    if isinstance(argv, list):
+        argv = tuple(argv)
+    if not isinstance(argv, tuple) or not argv or any(not isinstance(item, str) for item in argv):
+        return "snapshot execution is not recorded"
+    if not isinstance(evidence.prover_snapshot, str) or evidence.prover_snapshot == "":
+        return "snapshot execution is not recorded"
+    if argv[0] != evidence.prover_snapshot:
+        return "snapshot execution is not recorded"
+    if (
+        not isinstance(evidence.candidate_snapshot, str)
+        or evidence.candidate_snapshot == ""
+        or evidence.candidate_snapshot not in argv
+        or not isinstance(evidence.boundary_snapshot, str)
+        or evidence.boundary_snapshot == ""
+        or evidence.boundary_snapshot not in argv
+    ):
+        return "snapshot execution is not recorded"
+    if not isinstance(evidence.timeout, str) or evidence.timeout not in argv:
+        return "snapshot execution is not recorded"
+    inputs = document.get("inputs")
+    if not isinstance(inputs, dict):
+        return "prover document inputs do not match the snapshots"
+    snapshot_for = {
+        "candidate": evidence.candidate_snapshot,
+        "boundary": evidence.boundary_snapshot,
+    }
+    for name in contract.document.input_paths:
+        if name not in snapshot_for or inputs.get(name) != snapshot_for[name]:
+            return "prover document inputs do not match the snapshots"
+    return None
+
+
+def _contract_result_problem(contract, outcome, exit_code):
+    if not _plain_text(outcome):
+        return "no outcome recorded"
+    rows = _result_rows(contract, outcome)
+    if not rows:
+        return "outcome and exit code are incompatible"
+    if all(not row.reusable for row in rows):
+        return "this result is not a successful verification"
+    if any(row.authorizes is not False for row in rows):
+        return "verification contract does not authorize a policy"
+    if not _exact_int(exit_code):
+        return "outcome and exit code are incompatible"
+    allowed = tuple(code for row in rows if row.reusable for code in row.exit_codes)
+    if exit_code not in allowed:
+        return "outcome and exit code are incompatible"
+    return None
+
+
+def _static_request_scope(request):
+    if request.required_coverage is not None:
+        return "request coverage is outside the recognized contract"
+    if request.assumptions is not None:
+        return "request assumptions are outside the recognized contract"
+    return None
 
 
 def _recorded_fact_problem(evidence):
